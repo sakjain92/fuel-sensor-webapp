@@ -4,12 +4,14 @@
 import { Emitter, realClock, base64Decode, concatBytes } from './util.js';
 import {
   phoneClock, respCheck, respNorm, loginErrorKey, validateTank, parseCapacity, validateSiteId, validLatLon, round6, resetPhraseOk, errText, clockInfo,
-  fin, LEVEL_CAL_MIN_MM, LEVEL_CAL_MAX_MM, levelErrText,
+  fin, LEVEL_CAL_MIN_MM, LEVEL_CAL_MAX_MM, levelErrText, validateModbus, parseRoomTemp, tempcalErrText,
 } from './core.js';
 import { ProtocolError, DisconnectedError, TimeoutError } from './ble.js';
 import { loadFillLog } from './fill.js';
 
 export const IDLE_MS = 15 * 60 * 1000;
+const tempcalOf = (r) => ({ calibrated: r.calibrated === true, room_c: r.room_c, temp_c: r.temp_c, source: r.source, accel: r.accel, esp32: r.esp32 });
+const modbusOf = (r) => ({ slave_id: r.slave_id, baud: r.baud, parity: r.parity, stop_bits: r.stop_bits, data_bits: r.data_bits, state: r.state });
 
 export class Maintenance extends Emitter {
   constructor({ client, clock = realClock, tzOffsetMin = () => new Date().getTimezoneOffset() }) {
@@ -142,6 +144,38 @@ export class Maintenance extends Emitter {
       const r = await this._call('maint_output', { emulation });
       return { output: { emulation: r.emulation, min_ohm: r.min_ohm, max_ohm: r.max_ohm } };
     });
+  }
+  // RS-485 (Modbus) settings (`maint_modbus`, settings grant; a board with the RS-485 port, hello.caps `modbus`). The values are checked here first, with the
+  // firmware's lists: slave ID 1-247, baud 1200 ... 115200, parity none / even / odd, stop bits 1 / 2 (a bad one answers {ok: false, err: 'input', v}, nothing is
+  // sent). The reply is what the sensor stored: {modbus: {slave_id, baud, parity, stop_bits, data_bits, state}}.
+  async saveModbus({ slave_id, baud, parity, stop_bits } = {}) {
+    const v = validateModbus({ slave_id, baud, parity, stop_bits });
+    if (!v.ok) return { ok: false, err: 'input', v };
+    return this._modbus(v.values);
+  }
+  // slave ID 2, 9600 baud, no parity, 1 stop bit
+  useDefaultModbus() { return this._modbus({ default: true }); }
+  async _modbus(fields) {
+    const r = await this._act(async () => ({ modbus: modbusOf(await this._call('maint_modbus', fields)) }));
+    if (r.ok) { if (this.state) this.state = { ...this.state, modbus: r.modbus }; }                     // (what the sensor stored is what the card shows from now on)
+    else if (r.error && r.error.name === 'ProtocolError' && r.error.code === 'bad_input' && r.error.msg) r.text = r.error.msg;   // the sensor's own words: "slave_id: 1 to 247."
+    return r;
+  }
+  // Temperature calibration (`maint_tempcal`, settings grant; hello.caps `tempcal`, fw 4.0.4): a one-time step at the factory. readTempCal() asks for the state only;
+  // saveTempCal(text) takes the room temperature as typed (a number, 0 to 50, at most 2 decimals: checked here first, a wrong one answers {ok: false, err: 'input', v} and
+  // nothing is sent). Both answer {ok, tempcal} with what the sensor says now ({calibrated, room_c, temp_c, source, accel, esp32}); a refusal answers the sensor's own
+  // sentence in `text` and changes nothing. It replaces the whole earlier calibration.
+  readTempCal() { return this._tempcal({}); }
+  async saveTempCal(text) {
+    const v = parseRoomTemp(text);
+    if (!v.ok) return { ok: false, err: 'input', v };
+    return this._tempcal({ room_c: v.v });
+  }
+  async _tempcal(fields) {
+    const r = await this._act(async () => ({ tempcal: tempcalOf(await this._call('maint_tempcal', fields)) }));
+    if (r.ok) { if (this.state) this.state = { ...this.state, tempcal: r.tempcal }; }              // (what the sensor says is what the card shows from now on)
+    else if (r.error) r.text = tempcalErrText(r.error);
+    return r;
   }
   async useDefaultTank() { return this._act(async () => ({ tank: (await this._call('maint_tank', { default: true })).tank })); }
 

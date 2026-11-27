@@ -1,5 +1,5 @@
 // While the sensor restarts (restart, reset to defaults, firmware update) the app waits, reconnects by itself and says what happened.
-import { STR, t } from '../core.js';
+import { STR, t, resetTexts } from '../core.js';
 import { RestartWaiter } from '../restart.js';
 import { $ } from './dom.js';
 
@@ -37,7 +37,7 @@ export function initWait(ctx) {
     await ctx.onConnected();
     const done = (title, text, cls) => { card(title, text, STR.w_ended, false, cls); };
     if (r.result === 'restarted') done(STR.w_restarted, '', 'ok');
-    else if (r.result === 'reset_done') done(STR.w_resetDone, STR.w_resetSub, 'ok');
+    else if (r.result === 'reset_done') done(STR.w_resetDone, resetTexts(ctx.client.hello).sub, 'ok');
     else if (r.result === 'updated') done(t('w_updated', { v: r.fw }), '', 'ok');
     else if (r.result === 'rolled_back') done(t('w_rolledBack', { v: r.fw }), STR.w_rolledSub, 'bad');
     else done(t('w_trialSlow', { v: r.fw }), '', 'warn');

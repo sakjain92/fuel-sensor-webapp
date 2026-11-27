@@ -26,6 +26,61 @@ const LEVEL_REFUSALS = {
 };
 // the refusal of `fill_start` on a sensor with the level calibration that is not calibrated (firmware core/commands.cpp, fw 4.0.1)
 const NOT_CALIBRATED_FILL = 'The fuel level is not calibrated. A fill can be recorded after the fuel level calibration.';
+// RS-485 Modbus (PROTOCOL.md 4.2 `maint_modbus`, fw 4.0.3): the lists and the defaults of firmware core/modbus_rtu.h
+export const MODBUS_BAUDS = [1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200];
+export const MODBUS_DEFAULT = { slave_id: 2, baud: 9600, parity: 'none', stop_bits: 1 };
+// Temperature calibration (PROTOCOL.md 4.2 `maint_tempcal`, fw 4.0.4): the rules and numbers of firmware core/temp_cal.cpp, with C's rounding (lround: half away from zero)
+const TEMP_ROOM_MIN_C = 0, TEMP_ROOM_MAX_C = 50, TEMP_ACCEL_OFF_MAX_C = 25, TEMP_DIE_OFF_MAX_C = 40, TEMP_REG_MIN_C = -128, TEMP_REG_MAX_C = 128;
+const TEMP_ACCEL_MIN_C = -40, TEMP_ACCEL_MAX_C = 85, TEMP_DIE_MIN_C = -40, TEMP_DIE_MAX_C = 125;             // the working range of each part
+const TEMP_ACCEL_NOT_READY = 'The accelerometer has no steady reading yet (it needs 1 minute after a start). Try again in a minute.';
+const lround = (x) => (x < 0 ? -Math.round(-x) : Math.round(x)) + 0;       // (+ 0: never -0, as a C integer)
+const hundredths = (v) => lround(v * 100) / 100;
+// C's printf("%.<d>f"): the exact value of the double, an exact tie (only odd multiples of 1/2^(d+1)) to the even digit; toFixed takes the larger one
+function cfix(x, d) {
+  const m = x * 2 ** (d + 1);
+  if (Number.isInteger(m) && Math.abs(m) % 2 === 1) {
+    const lo = Math.floor(x * 10 ** d);
+    return ((lo % 2 === 0 ? lo : lo + 1) / 10 ** d).toFixed(d);
+  }
+  return x.toFixed(d);
+}
+// A source is readable when it has a reading that is a number inside the part's working range (a stuck or broken part is no reading)
+const accelReadable = (raw) => raw.accel_valid && Number.isFinite(raw.accel_c) && raw.accel_c >= TEMP_ACCEL_MIN_C && raw.accel_c <= TEMP_ACCEL_MAX_C;
+const dieReadable = (raw) => raw.die_valid && Number.isFinite(raw.die_c) && raw.die_c >= TEMP_DIE_MIN_C && raw.die_c <= TEMP_DIE_MAX_C;
+// The calibration from the room temperature, the readings now and the calibration so far (prev: {accel_off_c, die_off_c}; a source not readable now keeps its offset):
+// {res: 'ok', cal} or {res: 'room_range' | 'no_reading' | 'accel_not_ready'} or {res: 'accel_offset' | 'die_offset', bad}
+function tempCalCompute(room, raw, prev) {
+  if (!Number.isFinite(room) || room < TEMP_ROOM_MIN_C || room > TEMP_ROOM_MAX_C) return { res: 'room_range' };
+  const a = accelReadable(raw), d = dieReadable(raw);
+  if ((raw.accel_fitted && !a) || (a && !raw.accel_settled)) return { res: 'accel_not_ready' };
+  if (!a && !d) return { res: 'no_reading' };
+  const cal = { room_c: hundredths(room), accel_off_c: prev.accel_off_c, die_off_c: prev.die_off_c };
+  if (a) {
+    const off = hundredths(cal.room_c - raw.accel_c);
+    if (Math.abs(off) > TEMP_ACCEL_OFF_MAX_C) return { res: 'accel_offset', bad: off };
+    cal.accel_off_c = off;
+  }
+  if (d) {
+    const off = hundredths(cal.room_c - raw.die_c);
+    if (Math.abs(off) > TEMP_DIE_OFF_MAX_C) return { res: 'die_offset', bad: off };
+    cal.die_off_c = off;
+  }
+  return { res: 'ok', cal };
+}
+// The sensor temperature now in whole degrees (status temp_c, register 40002) and its source: the accelerometer first, else the ESP32; each with its offset (none: as read)
+function tempWhole(raw, cal) {
+  let src = null, v = 0;
+  if (accelReadable(raw)) { src = 'accel'; v = raw.accel_c + (cal.accel_off_c === null ? 0 : cal.accel_off_c); }
+  else if (dieReadable(raw)) { src = 'esp32'; v = raw.die_c + (cal.die_off_c === null ? 0 : cal.die_off_c); }
+  if (!src) return null;
+  v = Math.max(-1000, Math.min(1000, v));
+  return { src, c: Math.max(TEMP_REG_MIN_C, Math.min(TEMP_REG_MAX_C, lround(hundredths(v)))) };
+}
+// Does the source in use have its offset? (none in use: is any offset stored?) False on a calibrated sensor = the source in use was not readable at the calibration.
+function tempCalibrated(raw, cal) {
+  const w = tempWhole(raw, cal);
+  return w ? (w.src === 'accel' ? cal.accel_off_c !== null : cal.die_off_c !== null) : cal.accel_off_c !== null || cal.die_off_c !== null;
+}
 const STATUS_REG = ['steady', 'moving', 'checking', 'holding', 'starting', 'no_radar', 'safe_mode', 'not_calibrated', 'no_reading'];   // register 40025
 const RAW_POINTS = 169, RAW_STEP_M = 0.002502274001017213;      // the raw frame of PROTOCOL.md 9
 const fmt5 = (x) => String(Number(x.toPrecision(5)));          // C's %.5g, as the firmware prints a limit
@@ -119,7 +174,14 @@ export class FakeSensor {
       trialUntil: 0, rolledBack: false,
       link: { mode: 'auto', phy: '2M', pending: false },
       res: { open: false, on: 0, raw: new Array(14).fill(0), probe: null, saved: new Array(14).fill(0), lastMs: 0 },
-      emulation: 'electronic',                                       // Resistive Sensor Emulation (kept across Reset to defaults, like the calibration)   // resistive output calibration
+      emulation: 'electronic',                                       // Resistive Sensor Emulation (set back to electronic by Reset to defaults)   // resistive output calibration
+      modbus: { ...MODBUS_DEFAULT },                                 // RS-485 Modbus settings (a board with the port; set back by Reset to defaults)
+      // the two temperature sources as they read now (null = cannot be read; the accelerometer is fitted on the C3 board only) and the factory temperature
+      // calibration (offsets in degrees, null = none; room_c = the value entered): it is factory data, "Reset to defaults" never touches it
+      // accel_fitted: the board has the part (the C3 board; false = a board whose accelerometer was not found); settle_s: the accelerometer has a steady reading
+      // (a full minute of readings, which a calibration needs) that many seconds after the sensor starts (0: at once; Infinity: never, for a test)
+      tempRaw: { accel_c: o.accel_c === undefined ? 27.0 : o.accel_c, die_c: o.die_c === undefined ? 48.4 : o.die_c, accel_fitted: o.accel_fitted !== false, settle_s: o.accel_settle_s === undefined ? 0 : o.accel_settle_s },
+      tempCal: { room_c: null, accel_off_c: null, die_off_c: null },
       bootMs: this.clock.now(),
     };
     this.fill = { stage: 'idle' };
@@ -143,7 +205,8 @@ export class FakeSensor {
     this.tickTimer = null;
     this.hooks = {};                               // test hooks: {dropNotifications, swallow:[cmd], delayReply...}; fuel level calibration: {levelRefuse:
                                                    // 'no_reading' | 'moving' | 'height' | 'store' (maint_level refuses; for `store` the real sensor undoes the entry it could not save, so here too nothing changes), noLevel: 'no_reading' | 'starting' |
-                                                   // 'safe_mode' | 'no_radar' (no level now: source none and that status word), floorOffMm: number}
+                                                   // 'safe_mode' | 'no_radar' (no level now: source none and that status word), floorOffMm: number}; RS-485: {modbusState: 'silent' | 'no_level' | 'level' forces
+                                                   // the `state` of maint_modbus (the first seconds after a start are 'silent' on the real sensor)}; temperature calibration: {tempcalStore: false} (maint_tempcal answers `store`), {tempcalBusy: true} (`busy`, and no tempcal in maint_state)
   }
 
   // ------------------------------------------------------------------ connection plumbing
@@ -354,7 +417,7 @@ export class FakeSensor {
       fw: s.fw, variant: this.variant, chip: this.chip, mac: this.mac,
       level_mm: r2(this._mm()), litres: r2(lit), capacity_l: r1(cap), fill_pct: r1(this._pct()),
       raw_adc: clamp(Math.round(lit * 4095 / cap), 0, 4095),
-      source: 'estimate', status: this._statusWord(), age_s: 0.3, temp_c: 38,
+      source: 'estimate', status: this._statusWord(), age_s: 0.3, temp_c: this._tempC(),
       uptime_s: this.uptimeS(), boots: s.boots, power_interruptions: s.powerInterruptions, changes: s.changes,
       site_id: s.site_id, site_lat: s.site_lat, site_lon: s.site_lon,
       tank: this._tank(), radar: { link: 'ok' },
@@ -377,8 +440,9 @@ export class FakeSensor {
     const u32 = (i, v) => { v = Math.max(0, Math.min(0xfffffffe, Math.round(v))); w[i] = (v >>> 16) & 0xffff; w[i + 1] = v & 0xffff; };
     const s32 = (i, v) => { const x = v | 0; w[i] = (x >>> 16) & 0xffff; w[i + 1] = x & 0xffff; };
     const none = this._noLevelWord();                              // no level: raw level 0, level / volume / percent invalid, `level valid` clear
-    w[0] = none ? 0 : clamp(Math.round(lit * 4095 / cap), 0, 4095);
-    w[1] = 38 & 0xffff;
+    w[0] = none ? 0xffff : clamp(Math.round(lit * 4095 / cap), 0, 4095);          // fw 4.0.3: 0xFFFF = no valid level (before, 0)
+    const tw = this._tempWhole();
+    w[1] = tw ? tw.c & 0xffff : 0x8000;                          // 40002: whole degrees (s16), 0x8000 = neither source can be read
     w[2] = none ? 0xffff : clamp(Math.round(this._mm() * 10), 0, 0xfffe);
     if (none) { w[3] = 0xffff; w[4] = 0xffff; } else u32(3, lit * 100);
     for (let i = 0; i < 3; i++) w[5 + i] = parseInt(this.mac.substr(i * 4, 4), 16);
@@ -452,7 +516,7 @@ export class FakeSensor {
 
   // ------------------------------------------------------------------ commands: general and login
   cmd_hello() { return { proto: 1, fw: this.s.fw, variant: this.variant, chip: this.chip, mac: this.mac, caps: this._caps(), min_app: 1 }; }
-  _caps() { return ['status', 'fill', 'maint', 'ota', 'link', 'regs', 'clock', 'capacity'].concat(this.chip === 'esp32c3' ? ['rescal', 'range'] : [], this.levelcal ? ['levelcal'] : [], this.variant === 'debug' ? ['logs', 'raw'] : [], this.flogOpt ? ['flog'] : []); }
+  _caps() { return ['status', 'fill', 'maint', 'ota', 'link', 'regs', 'clock', 'capacity'].concat(this.chip === 'esp32c3' ? ['rescal', 'modbus', 'range'] : [], this.levelcal ? ['levelcal'] : [], ['tempcal'], this.variant === 'debug' ? ['logs', 'raw'] : [], this.flogOpt ? ['flog'] : []); }
   cmd_ping() { return {}; }
 
   // ------------------------------------------------------------------ the field log (FIELDLOG.md 7; open, no login)
@@ -534,8 +598,9 @@ export class FakeSensor {
       grant: { ...this.session.grant },
       coredump: { present: !!s.coredump, size: s.coredump ? s.coredump.length : 0 },
       tank: this._tank(),
-      ...(this.chip === 'esp32c3' ? { output: this._emuReply() } : {}),
+      ...(this.chip === 'esp32c3' ? { output: this._emuReply(), modbus: this._modbusReply() } : {}),
       ...(this.levelcal ? { level: this._levelObj() } : {}),
+      ...(this.hooks.tempcalBusy ? {} : { tempcal: this._tempcalReply() }),                 // (the readings could not be taken: no object)
       ota: { trial: this.clock.now() < s.trialUntil, trial_remaining_s: Math.max(0, Math.round((s.trialUntil - this.clock.now()) / 1000)), rolled_back: s.rolledBack, rejected_version: '', slot_bytes: this.slotBytes },
     };
   }
@@ -548,6 +613,89 @@ export class FakeSensor {
     if (req.emulation !== this.s.emulation) { this.s.emulation = req.emulation; this.s.changes++; }
     return this._emuReply();
   }
+  // What the RS-485 bus gets now (core/modbus_policy.h): 'silent' while the fuel level calibration is not done, 'no_level' (answers, register 40001 = 0xFFFF) while
+  // the sensor shows no level, else 'level'. (The real sensor is also silent for the first seconds after a start: hooks.modbusState.)
+  _modbusState() {
+    if (this.hooks.modbusState) return this.hooks.modbusState;
+    const none = this._noLevelWord();
+    return none === 'not_calibrated' ? 'silent' : none ? 'no_level' : 'level';
+  }
+  _modbusReply() { const m = this.s.modbus; return { slave_id: m.slave_id, baud: m.baud, parity: m.parity, stop_bits: m.stop_bits, data_bits: 8, state: this._modbusState() }; }
+  // RS-485 (Modbus) line settings (PROTOCOL.md 4.2 `maint_modbus`, settings grant; a board with the port): any of slave_id (1-247), baud, parity (none / even / odd),
+  // stop_bits (1 / 2), data_bits (only 8); {default: true} = ID 2, 9600, none, 1 (the other fields are then ignored, as in the firmware). What is not sent stays.
+  // The fields are checked in this order, the first wrong one is refused and nothing changes; the same values again change and count nothing.
+  cmd_maint_modbus(req) {
+    this._need('settings');
+    if (this.chip !== 'esp32c3') throw new Err('bad_input', 'This sensor has no RS-485 port.');
+    const now = this.s.modbus;
+    let m = { ...now };
+    const uint = (v) => typeof v === 'number' && Number.isInteger(v) && v >= 0;
+    if (req.default === true) m = { ...MODBUS_DEFAULT };
+    else {
+      if (req.slave_id !== undefined) {
+        if (!uint(req.slave_id) || req.slave_id < 1 || req.slave_id > 247) throw new Err('bad_input', 'slave_id: 1 to 247.');
+        m.slave_id = req.slave_id;
+      }
+      if (req.baud !== undefined) {
+        if (!uint(req.baud) || !MODBUS_BAUDS.includes(req.baud)) throw new Err('bad_input', 'baud: 1200, 2400, 4800, 9600, 19200, 38400, 57600 or 115200.');
+        m.baud = req.baud;
+      }
+      if (req.parity !== undefined) {
+        if (req.parity !== 'none' && req.parity !== 'even' && req.parity !== 'odd') throw new Err('bad_input', 'parity: none, even or odd.');
+        m.parity = req.parity;
+      }
+      if (req.stop_bits !== undefined) {
+        if (!uint(req.stop_bits) || (req.stop_bits !== 1 && req.stop_bits !== 2)) throw new Err('bad_input', 'stop_bits: 1 or 2.');
+        m.stop_bits = req.stop_bits;
+      }
+      if (req.data_bits !== undefined && (!uint(req.data_bits) || req.data_bits !== 8)) throw new Err('bad_input', 'data_bits: always 8.');
+    }
+    if (m.slave_id !== now.slave_id || m.baud !== now.baud || m.parity !== now.parity || m.stop_bits !== now.stop_bits) { this.s.modbus = m; this.s.changes++; }
+    return this._modbusReply();
+  }
+  // ---- temperature calibration (PROTOCOL.md 4.2 `maint_tempcal`, settings grant; both boards: the ESP32-WROVER has no accelerometer, so there only the ESP32 source)
+  _tempRaw() {
+    const r = this.s.tempRaw, ok = (v) => typeof v === 'number' && Number.isFinite(v);
+    const fitted = this.chip === 'esp32c3' && r.accel_fitted !== false, arrived = fitted && ok(r.accel_c);
+    return {
+      accel_fitted: fitted, accel_settled: arrived && (this.clock.now() - this.s.bootMs) / 1000 >= (r.settle_s === undefined ? 0 : r.settle_s),
+      accel_valid: arrived, accel_c: r.accel_c, die_valid: ok(r.die_c), die_c: r.die_c,
+    };
+  }
+  _tempWhole() { return tempWhole(this._tempRaw(), this.s.tempCal); }
+  _tempC() { const w = this._tempWhole(); return w ? w.c : null; }
+  // the `tempcal` object (maint_tempcal, maint_state): `valid` = usable now (a reading inside the part's working range), `settled` (accelerometer) = a full minute of readings,
+  // raw_c = what the part reads (shown even outside its range), offset_c = the stored offset
+  _tempcalReply() {
+    const raw = this._tempRaw(), cal = this.s.tempCal, w = tempWhole(raw, cal), a = accelReadable(raw), d = dieReadable(raw);
+    const num = (arrived, c) => (arrived && Number.isFinite(c) ? Number(cfix(c, 2)) : null);
+    return {
+      calibrated: tempCalibrated(raw, cal), room_c: cal.room_c, temp_c: w ? w.c : null, source: w ? w.src : 'none',
+      accel: { valid: a, settled: a && raw.accel_settled, raw_c: num(raw.accel_valid, raw.accel_c), offset_c: cal.accel_off_c },
+      esp32: { valid: d, raw_c: num(raw.die_valid, raw.die_c), offset_c: cal.die_off_c },
+    };
+  }
+  // {room_c: 0..50}: every source readable now gets the offset room - its reading (rounded to 0.01), a source not readable now keeps its earlier offset, it is used at once and
+  // counts nothing (factory data). Without room_c only the state. A refusal changes nothing: bad_input (the room value is not a number of 0 to 50, or a source reads further
+  // from it than its limit: the text gives the numbers), no_reading (neither source can be read, or the fitted accelerometer has no steady minute of readings yet),
+  // busy (hooks.tempcalBusy: the readings could not be taken), store (hooks.tempcalStore = false).
+  cmd_maint_tempcal(req) {
+    this._need('settings');
+    if (this.hooks.tempcalBusy) throw new Err('busy', 'The sensor is busy. Try again.');
+    if (Object.prototype.hasOwnProperty.call(req, 'room_c')) {
+      const raw = this._tempRaw();
+      const c = tempCalCompute(typeof req.room_c === 'number' ? req.room_c : NaN, raw, this.s.tempCal);
+      if (c.res === 'room_range') throw new Err('bad_input', 'room_c: the room temperature, 0 to 50 C.');
+      if (c.res === 'no_reading') throw new Err('no_reading', 'No temperature reading yet. Wait a few seconds and try again.');
+      if (c.res === 'accel_not_ready') throw new Err('no_reading', TEMP_ACCEL_NOT_READY);
+      if (c.res === 'accel_offset') throw new Err('bad_input', `The accelerometer reads ${cfix(raw.accel_c, 1)} C, ${cfix(Math.abs(c.bad), 1)} C from the room value (at most ${TEMP_ACCEL_OFF_MAX_C}): check it.`);
+      if (c.res === 'die_offset') throw new Err('bad_input', `The ESP32 reads ${cfix(raw.die_c, 1)} C, ${cfix(Math.abs(c.bad), 1)} C from the room value (at most ${TEMP_DIE_OFF_MAX_C}): check it.`);
+      if (this.hooks.tempcalStore === false) throw new Err('store', 'Could not save to the device memory.');
+      this.s.tempCal = c.cal;
+    }
+    return this._tempcalReply();
+  }
+
   // The fuel level calibration (PROTOCOL.md 4.2 `maint_level`, calibration grant): without `mm` only the state; with `mm` (the dipstick level, 0 to 400,
   // hundredths kept) the sensor takes that as the level it shows, clears `warn`, and counts one settings change. A refusal changes nothing:
   // no_reading (hooks.noLevel while calibrating), moving (fuel being added or drawn), height and store (hooks.levelRefuse). `store` is the case
@@ -625,7 +773,7 @@ export class FakeSensor {
     if (req.confirm !== 'RESET') throw new Err('confirm', 'send "confirm":"RESET"');
     if (this.ota || this.clock.now() < this.s.trialUntil) throw new Err('busy', 'update in progress');
     this._timer('setTimeout', () => this._reboot({ reset: true }), 2000);
-    return { items: 125, restart_in_s: 2 };
+    return { items: 253, restart_in_s: 2 };                     // tank 1, totals 4, level 8, reports 16, site 32, sensor type 64, Modbus 128
   }
   // ---- resistive output calibration and output test (PROTOCOL.md 4.2 `maint_rescal`; the rules of firmware core/outputs.cpp). A reading is probes + branch;
   // the probes' own resistance is read first and taken off the others. The saved values are the corrected ones.
@@ -730,7 +878,8 @@ export class FakeSensor {
       s.fuel = { filled_l: 0, drained_l: 0, fills: 0, drains: 0, active: 'none', pending_l: 0 };
       s.reports = []; s.sinceReset = 0; s.changes++;
       s.site_id = null; s.site_lat = null; s.site_lon = null;               // the site ID and location are cleared too
-      s.emulation = 'electronic';                                           // and the sensor type (items = 125); the factory calibration (s.res.saved) stays
+      s.emulation = 'electronic';                                           // and the sensor type; the factory calibration (s.res.saved) stays
+      s.modbus = { ...MODBUS_DEFAULT };                                     // and the RS-485 Modbus settings (items = 253)
       s.calibrated = false; s.warn = 0; s.entered_mm = null; s.floor_off_mm = null;      // the fuel level calibration is cleared (fw 4.0.1)
       this.fill = { stage: 'idle' };
     }

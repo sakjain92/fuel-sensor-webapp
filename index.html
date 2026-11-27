@@ -256,6 +256,44 @@
     <p id="emuMsg" class="msg" hidden></p>
   </div>
 
+  <div id="cMb" class="card" hidden>
+    <h2 id="mbHead" data-t="mbTitle"></h2>
+    <p id="mbState" class="hint"></p>
+    <label for="mbId" class="mbf" data-t="mbId"></label>
+    <input id="mbId" inputmode="numeric" autocomplete="off" enterkeyhint="done">
+    <p id="mbIdErr" class="msg bad" hidden></p>
+    <label for="mbBaud" class="mbf" data-t="mbBaud"></label>
+    <select id="mbBaud">
+      <option value="1200">1200</option>
+      <option value="2400">2400</option>
+      <option value="4800">4800</option>
+      <option value="9600">9600</option>
+      <option value="19200">19200</option>
+      <option value="38400">38400</option>
+      <option value="57600">57600</option>
+      <option value="115200">115200</option>
+    </select>
+    <label for="mbParity" class="mbf" data-t="mbParity"></label>
+    <select id="mbParity">
+      <option value="none" data-t="mbParity_none"></option>
+      <option value="even" data-t="mbParity_even"></option>
+      <option value="odd" data-t="mbParity_odd"></option>
+    </select>
+    <label for="mbStop" class="mbf" data-t="mbStop"></label>
+    <select id="mbStop">
+      <option value="1">1</option>
+      <option value="2">2</option>
+    </select>
+    <p class="mbf" data-t="mbDataLabel"></p>
+    <p id="mbData" class="big2" data-t="mbData"></p>
+    <p class="hint" data-t="mbHint1"></p>
+    <p class="hint" data-t="mbHint2"></p>
+    <p class="hint" data-t="mbHint3"></p>
+    <button id="bMbSave" class="btn pri" type="button" data-t="save"></button>
+    <p id="mbMsg" class="msg" hidden></p>
+    <button id="bMbDef" class="lnk" type="button" data-t="mbDefault"></button>
+  </div>
+
   <div id="cRes" class="card" hidden>
     <h2 data-t="resTitle"></h2>
     <p id="resNow" class="big2"></p>
@@ -266,6 +304,32 @@
       <p data-t="resClearQ"></p>
       <div class="row2"><button id="bResYes" class="btn" type="button" data-t="resClearYes"></button><button id="bResNo" class="btn" type="button" data-t="cancel"></button></div>
     </div>
+  </div>
+
+  <div id="cTc" class="card" hidden>
+    <h2 data-t="tcTitle"></h2>
+    <p id="tcNow" class="big2"></p>
+    <div class="tcwrap"><table class="tctbl">
+      <thead><tr><th data-t="tcColSource"></th><th data-t="tcColReading"></th><th data-t="tcColOffset"></th></tr></thead>
+      <tbody>
+        <tr><td id="tcAccName"></td><td id="tcAccRaw"></td><td id="tcAccOff"></td></tr>
+        <tr><td id="tcEspName"></td><td id="tcEspRaw"></td><td id="tcEspOff"></td></tr>
+      </tbody>
+    </table></div>
+    <p id="tcNote" class="hint" hidden></p>
+    <p id="tcCal" class="big2"></p>
+    <p class="hint" data-t="tcHint1"></p>
+    <p class="hint" data-t="tcHint2"></p>
+    <p class="hint" data-t="tcHint3"></p>
+    <label for="tcIn" class="big2" data-t="tcLabel"></label>
+    <input id="tcIn" inputmode="decimal" autocomplete="off" enterkeyhint="done">
+    <p id="tcErr" class="msg bad" hidden></p>
+    <div class="row2"><button id="bTcCal" class="btn pri" type="button" data-t="tcBtn"></button><button id="bTcRead" class="btn" type="button" data-t="tcRead"></button></div>
+    <div id="tcConf" class="confirm" hidden>
+      <p id="tcConfQ"></p>
+      <div class="row2"><button id="bTcYes" class="btn pri" type="button" data-t="tcYes"></button><button id="bTcNo" class="btn" type="button" data-t="cancel"></button></div>
+    </div>
+    <p id="tcMsg" class="msg" hidden></p>
   </div>
 
   <div id="cLvl" class="card" hidden>
@@ -308,12 +372,12 @@
 
   <div id="cReset" class="card" hidden>
     <h2 data-t="rstTitle"></h2>
-    <p data-t="rstText"></p>
-    <p class="hint" data-t="rstKeep"></p>
+    <p id="rstTextP"></p>
+    <p id="rstKeepP" class="hint"></p>
     <button id="bRst" class="btn" type="button" data-t="rstBtn"></button>
     <div id="rstConf" class="confirm" hidden>
       <p data-t="rstQ"></p>
-      <ul class="rstl"><li data-t="rstL1"></li><li data-t="rstL2"></li><li data-t="rstL3"></li><li data-t="rstL4"></li><li data-t="rstL5"></li><li data-t="rstL6"></li></ul>
+      <ul class="rstl"><li data-t="rstL1"></li><li data-t="rstL2"></li><li data-t="rstL3"></li><li data-t="rstL4"></li><li data-t="rstL5"></li><li data-t="rstL6"></li><li id="rstL7Li" data-t="rstL7"></li></ul>
       <p class="hint" data-t="rstAfter"></p>
       <label for="rstIn" class="big2" data-t="rstType"></label>
       <input id="rstIn" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="done">

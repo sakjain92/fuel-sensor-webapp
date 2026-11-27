@@ -2,14 +2,16 @@
 import {
   STR, t, fin, fmtWait, fmtLpmm, fmtLitres, numStr, tankText, grantText, buildText, validateTank, parseCapacity, fmtNum, CAP_DEFAULT, siteLocText, fixIsWeak, resetPhraseOk,
   fillWhen, fillL, fillFlagNames, fillShareText, errText, clockDiffText, clockSrcText, hasCap as hasFeature, EMULATIONS,
+  MODBUS_BAUDS, MODBUS_PARITIES, MODBUS_STOP_BITS, validateModbus, modbusStateText, modbusSavedText,
   parseDipstick, fmtDip, levelConfirmText, levelCardView,
+  parseRoomTemp, tempcalView, tempcalConfirmText, tempcalDoneText, resetTexts,
 } from '../core.js';
 import { makeReportFile, deliverFile, downloadBlob } from '../export.js';
 import { $, msg, busy, confirmBox, copyTxt } from './dom.js';
 
 export function initMaint(ctx) {
   const { maint, app } = ctx;
-  let tankDirty = false, capDirty = false, emuDirty = false;
+  let tankDirty = false, capDirty = false, emuDirty = false, mbDirty = false;
   let fix = null;                       // the position found for the site location
   let fills = null;
   let allFile = null;
@@ -19,6 +21,7 @@ export function initMaint(ctx) {
   let formFor = null;                   // the sensor the typed-in (unsaved) values are for
   let lvPending = null;                 // fuel level calibration: the reading the open confirmation asks about (mm), else null
   let lvWarnKey = '';                   // the reasons now listed in the card's recalibration notice
+  let tcPending = null;                 // temperature calibration: the room temperature the open confirmation asks about (°C), else null
 
   function renderSess() {
     const left = maint.sessionLeftMs();
@@ -42,11 +45,19 @@ export function initMaint(ctx) {
     $('cSite').hidden = !g.settings;
     $('cClock').hidden = !g.settings;
     $('cReset').hidden = !g.settings;
+    const rt = resetTexts(ctx.client.hello);                                  // (what this sensor has: older firmware gets its own words)
+    $('rstTextP').textContent = rt.text;
+    $('rstKeepP').textContent = rt.keep;
+    $('rstL7Li').hidden = !rt.modbus;
     $('cLvl').hidden = !levelCardOn();
     if (!$('cLvl').hidden) renderLevel();
     $('cRes').hidden = !g.settings || !hasFeature(ctx.client.hello, 'rescal');     // a board with the resistive output
     $('cEmu').hidden = !g.settings || !hasFeature(ctx.client.hello, 'rescal') || !ms.output;   // (and a firmware that reports it)
     if (!$('cEmu').hidden && !emuDirty && EMULATIONS.includes(ms.output.emulation)) $('emuSel').value = ms.output.emulation;
+    $('cMb').hidden = !g.settings || !hasFeature(ctx.client.hello, 'modbus') || !ms.modbus;     // a board with the RS-485 port (and a firmware that reports it)
+    if (!$('cMb').hidden) mbShow(ms.modbus, !mbDirty);
+    $('cTc').hidden = !g.settings || !hasFeature(ctx.client.hello, 'tempcal') || !ms.tempcal;      // the temperature calibration (a firmware that reports it)
+    if (!$('cTc').hidden) tcShow(ms.tempcal);
     $('cFw').hidden = !g.firmware;
     $('tankNow').textContent = tk ? t('tankNow', { d: tankText(tk) }) : '';
     if (tk && !tankDirty) {
@@ -121,6 +132,54 @@ export function initMaint(ctx) {
     } else if (!r.ended) msg('lvMsg', r.text || STR.lve_bad_input, 'bad');
   }
 
+  // ---- temperature calibration (fw 4.0.4: hello.caps `tempcal`, settings approval): a factory step; the card shows what the sensor said at the last read (Read again asks it again)
+  function tcShow(tc) {
+    const v = tempcalView(tc);
+    $('tcNow').textContent = v.nowText;
+    $('tcCal').textContent = v.calText;
+    $('tcNote').textContent = v.notes.join(' ');
+    $('tcNote').hidden = v.notes.length === 0;
+    [['tcAccName', 'tcAccRaw', 'tcAccOff'], ['tcEspName', 'tcEspRaw', 'tcEspOff']].forEach(([n, r, o], i) => {
+      $(n).textContent = v.rows[i].name;
+      $(r).textContent = v.rows[i].reading;
+      $(o).textContent = v.rows[i].offset;
+    });
+  }
+  function tcInput(showErr) {
+    const v = parseRoomTemp($('tcIn').value);
+    const bad = !v.ok && (showErr || v.err !== 'empty');
+    $('tcIn').setAttribute('aria-invalid', bad ? 'true' : 'false');
+    msg('tcErr', bad ? STR['tcIn_' + v.err] : '', 'bad');
+    return v;
+  }
+  function tcClose() { tcPending = null; $('tcConf').hidden = true; }
+  function tcAsk() {                                              // Calibrate: check the value on the phone, then repeat it and ask (nothing is sent yet)
+    $('tcMsg').hidden = true;
+    const v = tcInput(true);
+    if (!v.ok) { tcClose(); return; }
+    tcPending = v.v;
+    $('tcConfQ').textContent = tempcalConfirmText(v.v);
+    $('tcConf').hidden = false;
+  }
+  async function tcConfirm() {
+    const v = tcPending;
+    tcClose();
+    if (v === null) return;
+    const btn = $('bTcCal');
+    busy(btn, true, STR.saving);
+    const r = await maint.saveTempCal(String(v));
+    busy(btn, false);
+    if (r.ok) { tcShow(r.tempcal); msg('tcMsg', tempcalDoneText(r.tempcal, v), 'ok'); } else if (!r.ended) msg('tcMsg', t('tcFail', { e: r.text }), 'bad');
+  }
+  async function tcRead() {
+    $('tcMsg').hidden = true;
+    const btn = $('bTcRead');
+    busy(btn, true, STR.tcReading);
+    const r = await maint.readTempCal();
+    busy(btn, false);
+    if (r.ok) tcShow(r.tempcal); else if (!r.ended) msg('tcMsg', t('tcReadFail', { e: r.text }), 'bad');
+  }
+
   // ---- Resistive Sensor Emulation: a drop-down and Save; what the sensor holds is shown again at every load
   async function emuSave() {
     $('emuMsg').hidden = true;
@@ -129,6 +188,37 @@ export function initMaint(ctx) {
     const r = await maint.saveEmulation($('emuSel').value);
     busy(btn, false);
     if (r.ok) { emuDirty = false; msg('emuMsg', STR.emuSaved, 'ok'); await load(); } else if (!r.ended) msg('emuMsg', t('emuFail', { e: r.text }), 'bad');
+  }
+
+  // ---- RS-485 (Modbus): slave ID, baud, parity, stop bits (data bits are always 8); what the sensor holds is shown again at every load
+  function mbShow(m, setFields) {                                  // m: slave_id, baud, parity, stop_bits, state (maint_state.modbus or the reply of maint_modbus)
+    $('mbState').textContent = modbusStateText(m.state);
+    if (!setFields) return;                                        // (what is being typed stays)
+    const put = (id, v) => { if ($(id).value !== v) $(id).value = v; };
+    if (Number.isInteger(m.slave_id)) { put('mbId', String(m.slave_id)); mbInput(false); }
+    if (MODBUS_BAUDS.includes(m.baud)) put('mbBaud', String(m.baud));
+    if (MODBUS_PARITIES.includes(m.parity)) put('mbParity', m.parity);
+    if (MODBUS_STOP_BITS.includes(m.stop_bits)) put('mbStop', String(m.stop_bits));
+  }
+  function mbFields() { return { slave_id: $('mbId').value, baud: $('mbBaud').value, parity: $('mbParity').value, stop_bits: $('mbStop').value }; }
+  function mbInput(showErr) {
+    const v = validateModbus(mbFields());
+    const bad = !v.id.ok && (showErr || v.id.err !== 'empty');
+    $('mbId').setAttribute('aria-invalid', bad ? 'true' : 'false');
+    msg('mbIdErr', bad ? STR['mbIdErr_' + v.id.err] : '', 'bad');
+    return v;
+  }
+  async function mbSave(useDefault) {
+    $('mbMsg').hidden = true;
+    const btn = $('bMbSave');
+    let r;
+    if (useDefault) { busy(btn, true, STR.saving); r = await maint.useDefaultModbus(); } else {
+      if (!mbInput(true).ok) return;
+      busy(btn, true, STR.saving);
+      r = await maint.saveModbus(mbFields());
+    }
+    busy(btn, false);
+    if (r.ok) { mbDirty = false; mbShow(r.modbus, true); msg('mbMsg', modbusSavedText(r.modbus), 'ok'); await load(); } else if (!r.ended) msg('mbMsg', t('mbFail', { e: r.text }), 'bad');
   }
 
   // ---- resistive output calibration (the page itself is ui/rescal.js)
@@ -284,7 +374,7 @@ export function initMaint(ctx) {
     busy(btn, true, STR.saving);
     const r = await maint.resetDefaults($('rstIn').value);
     busy(btn, false);
-    if (r.ok) { tankDirty = false; capDirty = false; closeReset(); ctx.startWait('reset', { delay: r.restartInS }); } else if (!r.ended) msg('rstMsg', t('rstFail', { e: r.text || '' }), 'bad');
+    if (r.ok) { tankDirty = false; capDirty = false; mbDirty = false; closeReset(); ctx.startWait('reset', { delay: r.restartInS }); } else if (!r.ended) msg('rstMsg', t('rstFail', { e: r.text || '' }), 'bad');
   }
   async function restartDevice() {
     $('rsMsg').hidden = true;
@@ -351,6 +441,10 @@ export function initMaint(ctx) {
   $('bTankSave').addEventListener('click', () => tankSave(false));
   $('emuSel').addEventListener('change', () => { emuDirty = true; $('emuMsg').hidden = true; });
   $('bEmuSave').addEventListener('click', emuSave);
+  $('mbId').addEventListener('input', () => { mbDirty = true; $('mbMsg').hidden = true; mbInput(false); });
+  for (const id of ['mbBaud', 'mbParity', 'mbStop']) $(id).addEventListener('change', () => { mbDirty = true; $('mbMsg').hidden = true; });
+  $('bMbSave').addEventListener('click', () => mbSave(false));
+  $('bMbDef').addEventListener('click', () => mbSave(true));
   confirmBox($('bTankDef'), $('defConf'), $('bDefYes'), $('bDefNo'), () => { tankDirty = false; tankSave(true); });
   confirmBox($('bClkSet'), $('clkConf'), $('bClkYes'), $('bClkNo'), clockSet);
   confirmBox($('bResClr'), $('resConf'), $('bResYes'), $('bResNo'), clearRes);
@@ -371,6 +465,11 @@ export function initMaint(ctx) {
   $('bLvCal').addEventListener('click', lvAsk);
   $('bLvYes').addEventListener('click', lvConfirm);
   $('bLvNo').addEventListener('click', lvClose);
+  $('tcIn').addEventListener('input', () => { $('tcMsg').hidden = true; if (tcPending !== null) tcClose(); tcInput(false); });   // (another value: the question is asked again)
+  $('bTcCal').addEventListener('click', tcAsk);
+  $('bTcYes').addEventListener('click', tcConfirm);
+  $('bTcNo').addEventListener('click', tcClose);
+  $('bTcRead').addEventListener('click', tcRead);
   $('bFinish').addEventListener('click', () => ctx.finishMaint());
   $('bFinish2').addEventListener('click', () => ctx.finishMaint());
   $('bFillsAll').addEventListener('click', shareAll);
@@ -379,9 +478,10 @@ export function initMaint(ctx) {
   return {
     enter() {
       const mac = (ctx.client.hello && ctx.client.hello.mac) || '';
-      if (mac !== formFor) { formFor = mac; tankDirty = capDirty = emuDirty = false; $('lvIn').value = ''; $('lvIn').setAttribute('aria-invalid', 'false'); }      // values typed for another sensor are not offered for this one
-      for (const id of ['mErr', 'capMsg', 'capErr', 'tankMsg', 'siteMsg', 'siteErr', 'locMsg', 'crashMsg', 'rsMsg', 'rstMsg', 'fillsAllMsg', 'clkErr', 'clkMsg', 'clkConf', 'resMsg', 'resConf', 'emuMsg', 'lvErr', 'lvMsg']) $(id).hidden = true;
+      if (mac !== formFor) { formFor = mac; tankDirty = capDirty = emuDirty = mbDirty = false; $('lvIn').value = ''; $('lvIn').setAttribute('aria-invalid', 'false'); $('tcIn').value = ''; $('tcIn').setAttribute('aria-invalid', 'false'); }      // values typed for another sensor are not offered for this one
+      for (const id of ['mErr', 'capMsg', 'capErr', 'tankMsg', 'siteMsg', 'siteErr', 'locMsg', 'crashMsg', 'rsMsg', 'rstMsg', 'fillsAllMsg', 'clkErr', 'clkMsg', 'clkConf', 'resMsg', 'resConf', 'emuMsg', 'mbMsg', 'mbIdErr', 'lvErr', 'lvMsg', 'tcErr', 'tcMsg']) $(id).hidden = true;
       lvClose();
+      tcClose();
       resSaved = null;
       renderRes();                                                 // (not the calibration state of the sensor visited before, while this one is asked)
       fix = null;

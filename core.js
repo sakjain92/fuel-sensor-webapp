@@ -305,7 +305,7 @@ export const STRINGS = {
     lvCal: 'Calibrated. Level now: {v} mm',
     lvCalNoRead: 'Calibrated. No reading now.',
     lvReading: 'Reading the fuel level state…',
-    lvHint: 'Measure the fuel level with a dipstick while the fuel is steady (no filling or draining), then enter the reading here. The sensor shows this level from then on.',
+    lvHint: 'Measure the fuel level with a dipstick while the fuel is steady (no filling or draining). Take three readings and enter their average here. The sensor shows this level from then on.',
     lvLabel: 'Fuel level measured with the dipstick (mm)',
     lvBtn: 'Calibrate',
     lvIn_empty: 'enter the dipstick reading in mm',
@@ -328,6 +328,71 @@ export const STRINGS = {
     emuSam1: '10-180 ohm (SAM1 Sensor)',
     emuSaved: 'Saved. The output follows this sensor now.',
     emuFail: 'Not saved: {e}',
+    // Maintenance: RS-485 (Modbus) settings (firmware 4.0.3, hello.caps `modbus`; the sensor answers a Modbus master such as an SMPS or DG controller)
+    mbTitle: 'RS-485 (Modbus)',
+    mbId: 'Slave ID (1 to 247)',
+    mbBaud: 'Baud rate',
+    mbParity: 'Parity',
+    mbParity_none: 'None',
+    mbParity_even: 'Even',
+    mbParity_odd: 'Odd',
+    mbStop: 'Stop bits',
+    mbDataLabel: 'Data bits (fixed)',
+    mbData: '8',
+    mbDefault: 'Use defaults (ID 2, 9600, no parity, 1 stop bit)',
+    mbIdErr_empty: 'enter a slave ID, 1 to 247',
+    mbIdErr_num: 'enter a whole number',
+    mbIdErr_range: 'enter 1 to 247',
+    mbState_silent: 'Not answering on the bus yet (level not calibrated, or the sensor has just started)',
+    mbState_no_level: 'Answering: no valid level right now (register 40001 = 65535)',
+    mbState_level: 'Answering with the fuel level',
+    mbStateUnknown: 'Bus state not known',
+    mbSaved: 'Saved. The sensor now uses slave ID {id}, {baud} baud, {parity}, {stop}, 8 data bits.',
+    mbParityText_none: 'no parity',
+    mbParityText_even: 'even parity',
+    mbParityText_odd: 'odd parity',
+    mbStop1: '1 stop bit',
+    mbStop2: '2 stop bits',
+    mbFail: 'Not saved: {e}',
+    mbHint1: 'The master (the SMPS or DG controller) must use the same slave ID, baud rate, parity and stop bits as set here. The new settings work from the next request on the bus.',
+    mbHint2: 'Register 40001 = round(4095 × fuel % ÷ 100). It is the same value as the resistive output and the Raw ADC Value on the main screen. To check the connection, compare the value the SMPS or DG controller shows with the Raw ADC Value in this app.',
+    mbHint3: '65535 means there is no valid level.',
+    // Maintenance: temperature calibration (firmware 4.0.4, hello.caps `tempcal`, settings approval): a one-time step at the factory
+    tcTitle: 'Temperature calibration (factory)',
+    tcNow: 'Sensor temperature now: {v} °C ({s})',
+    tcNowNone: 'Sensor temperature now: no reading',
+    tcSrc_accel: 'accelerometer',
+    tcSrc_esp32: 'ESP32 (backup)',
+    tcColSource: 'Source',
+    tcColReading: 'Reading',
+    tcColOffset: 'Offset',
+    tcRowAccel: 'Accelerometer',
+    tcRowEsp32: 'ESP32',
+    tcDash: '–',
+    tcCal: 'Calibrated at {v} °C',
+    tcCalNoRoom: 'Calibrated',
+    tcNotCal: 'Not calibrated',
+    tcNotCalAgain: 'Not calibrated. Calibrate again.',
+    tcSettling: 'Accelerometer: settling (about 1 minute). Calibrate after that.',
+    tcOutOfRange_accel: 'Accelerometer: reading outside its working range, not used.',
+    tcOutOfRange_esp32: 'ESP32: reading outside its working range, not used.',
+    tcLabel: 'Room temperature now (°C)',
+    tcIn_empty: 'enter the room temperature in °C',
+    tcIn_num: 'enter a number',
+    tcIn_dec: 'enter at most 2 decimals',
+    tcIn_range: 'enter 0 to 50 °C',
+    tcRead: 'Read again',
+    tcReading: 'Reading…',
+    tcBtn: 'Calibrate',
+    tcConfirmQ: 'Calibrate with a room temperature of {v} °C? It replaces the stored offsets of the parts the sensor can read now.',
+    tcYes: 'Confirm',
+    tcDone: 'Calibrated at {v} °C. Stored offsets: accelerometer {a}, ESP32 {e}.',
+    tcOffNone: 'none',
+    tcFail: 'Not calibrated: {e}',
+    tcReadFail: 'Could not read the temperature: {e}',
+    tcHint1: 'A one-time step at the factory. Reset to defaults does not undo it.',
+    tcHint2: 'Power the sensor for at least 20 minutes first (the board warms up). Put a reference thermometer next to the sensor, away from sun, fans and AC air, and enter its reading to 0.1 °C.',
+    tcHint3: 'The Sensor temperature in this app and Modbus register 40002 then show the calibrated value.',
     resTitle: 'Resistive output calibration',
     resCalibrated: 'Calibrated',
     resNotCal: 'Not calibrated',
@@ -501,8 +566,12 @@ export const STRINGS = {
     totSlow: 'Slow fuel use being counted (engine running, or a leak)',
 
     rstTitle: 'Reset to defaults',
-    rstText: 'For a new installation: sets the tank size and capacity, the sensor type, the fuel totals, the remembered level and the site ID and location back to the start.',
-    rstKeep: 'Kept: the firmware, the sensor’s keys and identity, its event log, the fill-report numbering and the resistive output calibration made at the factory.',
+    rstText: 'For a new installation: sets the tank size and capacity, the sensor type, the RS-485 (Modbus) settings, the fuel totals, the remembered level and the site ID and location back to the start.',
+    rstKeep: 'Kept: the firmware, the sensor’s keys and identity, its event log, the fill-report numbering, and the resistive output calibration and the temperature calibration made at the factory.',
+    // The same texts for a sensor without the newer features (firmware 4.0.1 / 4.0.2: no RS-485 (Modbus) settings, no temperature calibration); see resetTexts()
+    rstTextBase: 'For a new installation: sets the tank size and capacity, the sensor type, the fuel totals, the remembered level and the site ID and location back to the start.',
+    rstKeepBase: 'Kept: the firmware, the sensor’s keys and identity, its event log, the fill-report numbering and the resistive output calibration made at the factory.',
+    w_resetSubBase: 'The tank size and capacity, the fuel totals, the site ID, the site location and the sensor type are back at the start. The level settles within about 2 min.',
     rstBtn: 'Reset to defaults',
     rstQ: 'This clears, and cannot be undone:',
     rstL1: 'the tank size and capacity (back to the calibrated Eicher tank)',
@@ -511,6 +580,7 @@ export const STRINGS = {
     rstL4: 'the list of fill reports on the sensor and their count since the reset (report numbers keep counting up)',
     rstL5: 'the site ID and the site location',
     rstL6: 'the sensor type (back to 10-200 ohm, Electronic Sensor)',
+    rstL7: 'the RS-485 (Modbus) settings (back to slave ID 2, 9600 baud, no parity, 1 stop bit: set them again if the controller uses others)',
     rstType: 'Type RESET to confirm',
     rstTypeLbl: 'Confirmation',
     rstAfter: 'The sensor restarts about 2 s after “Reset now”. The next start-up measures the level from scratch and takes up to about 2 min to settle.',
@@ -518,7 +588,7 @@ export const STRINGS = {
     rstFail: 'Not reset: {e}',
     w_resetting: 'Resetting to defaults…',
     w_resetDone: 'Reset to defaults done',
-    w_resetSub: 'The tank size and capacity, the fuel totals, the site ID, the site location and the sensor type are back at the start. The level settles within about 2 min.',
+    w_resetSub: 'The tank size and capacity, the fuel totals, the site ID, the site location, the sensor type and the RS-485 (Modbus) settings are back at the start. The level settles within about 2 min.',
     rsTitle: 'Restart sensor',
     rsText: 'The level is saved first. The sensor is back in about 30 s.',
     rsBtn: 'Restart sensor',
@@ -1199,6 +1269,91 @@ export function parseCapacity(s) {
   if (!(v >= CAP_MIN && v <= CAP_MAX)) return { ok: false, err: 'range', v };
   return { ok: true, v };
 }
+// ---- RS-485 (Modbus) settings (PROTOCOL.md `maint_modbus`, fw 4.0.3; hello.caps `modbus`, settings grant). The lists and ranges are the firmware's
+// (core/modbus_rtu.h); test/modbus.test.mjs holds them against the firmware source.
+export const MODBUS_ID_MIN = 1, MODBUS_ID_MAX = 247;
+export const MODBUS_BAUDS = [1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200];
+export const MODBUS_PARITIES = ['none', 'even', 'odd'];
+export const MODBUS_STOP_BITS = [1, 2];
+export const MODBUS_DEFAULT = { slave_id: 2, baud: 9600, parity: 'none', stop_bits: 1 };
+export const MODBUS_STATES = ['silent', 'no_level', 'level'];
+// The slave ID as typed: whole digits, 1 to 247 (a point, a sign, an exponent or a space inside is "enter a whole number").
+export function parseModbusId(s) {
+  s = String(s == null ? '' : s).trim();
+  if (!s) return { ok: false, err: 'empty' };
+  if (!/^\d{1,6}$/.test(s)) return { ok: false, err: 'num' };
+  const v = Number(s);
+  if (!(v >= MODBUS_ID_MIN && v <= MODBUS_ID_MAX)) return { ok: false, err: 'range', v };
+  return { ok: true, v };
+}
+// A whole number from a number or from the digits a drop-down gives; anything else is null.
+const wholeNum = (x) => (typeof x === 'number' && Number.isInteger(x) ? x : typeof x === 'string' && /^\d{1,9}$/.test(x) ? Number(x) : null);
+// What the card sends, checked on the phone first with the firmware's own lists: {ok, id: {ok, v | err}, baud, parity, stop: {ok}, values: {slave_id, baud, parity, stop_bits}}
+export function validateModbus({ slave_id, baud, parity, stop_bits }) {
+  const id = parseModbusId(slave_id);
+  const b = wholeNum(baud), st = wholeNum(stop_bits);
+  const r = { id, baud: { ok: MODBUS_BAUDS.includes(b) }, parity: { ok: MODBUS_PARITIES.includes(parity) }, stop: { ok: MODBUS_STOP_BITS.includes(st) } };
+  r.ok = id.ok && r.baud.ok && r.parity.ok && r.stop.ok;
+  if (r.ok) r.values = { slave_id: id.v, baud: b, parity, stop_bits: st };
+  return r;
+}
+// The line under the settings: what the bus gets now (`state` of maint_modbus / maint_state.modbus).
+export function modbusStateText(state) { return MODBUS_STATES.includes(state) ? STR['mbState_' + state] : STR.mbStateUnknown; }
+// "slave ID 5, 19200 baud, even parity, 2 stop bits": what the sensor says it stored
+export function modbusSavedText(m) {
+  return t('mbSaved', { id: m.slave_id, baud: m.baud, parity: STR['mbParityText_' + m.parity] || m.parity, stop: m.stop_bits === 2 ? STR.mbStop2 : STR.mbStop1 });
+}
+// ---- temperature calibration (PROTOCOL.md `maint_tempcal`, fw 4.0.4; hello.caps `tempcal`, settings grant). A one-time step at the factory: the operator enters
+// the room temperature measured next to the sensor; every source the sensor can read at that moment (the accelerometer, the ESP32's own sensor) gets the offset
+// "room - its reading". The range is the firmware's (core/temp_cal.h kTempRoomMinC / kTempRoomMaxC); test/tempcal.test.mjs holds it against the firmware source.
+export const TEMPCAL_ROOM_MIN_C = 0, TEMPCAL_ROOM_MAX_C = 50;
+export const TEMPCAL_REFUSAL_CODES = ['bad_input', 'no_reading', 'busy', 'store'];
+// The room temperature as typed: a number (a point or a comma) of 0 to 50 with at most 2 decimals (the sensor keeps hundredths) -> {ok, v} or {ok: false, err: 'empty' | 'num' | 'dec' | 'range'}.
+export function parseRoomTemp(s) {
+  s = String(s == null ? '' : s).trim().replace(',', '.');
+  if (!s) return { ok: false, err: 'empty' };
+  if (!/^-?(\d{1,6}(\.\d*)?|\.\d+)$/.test(s)) return { ok: false, err: 'num' };
+  if ((s.split('.')[1] || '').length > 2) return { ok: false, err: 'dec' };
+  const v = Math.round(parseFloat(s) * 100) / 100 + 0;                       // (+ 0: "-0" is 0)
+  if (!(v >= TEMPCAL_ROOM_MIN_C && v <= TEMPCAL_ROOM_MAX_C)) return { ok: false, err: 'range', v };
+  return { ok: true, v };
+}
+// The sensor's own sentence of a refusal (bad_input, no_reading, busy, store) when it sent one; anything else as the other screens say it.
+export function tempcalErrText(e) {
+  if (e && e.name === 'ProtocolError' && TEMPCAL_REFUSAL_CODES.includes(e.code) && e.msg && e.msg !== e.code) return e.msg;
+  return errText(e);
+}
+const tcReading = (v) => v.toFixed(2) + ' °C';
+const tcOffset = (v) => (v < 0 ? '-' : '+') + Math.abs(v).toFixed(2) + ' °C';        // "+0.50 °C", "-23.87 °C"
+// What the Temperature calibration card says, from the `tempcal` object of maint_state / maint_tempcal ({calibrated (the source in use has its offset), room_c, temp_c, source,
+// accel{valid (usable now), settled (a full minute of readings), raw_c, offset_c}, esp32{valid, raw_c, offset_c}}): {nowText, calText, calibrated, rows: [{name, reading, offset}], notes}
+// (an en dash where a source has no reading or no offset; notes: the accelerometer is still settling, or a part reads outside its working range and is not used).
+// A sensor that is not `calibrated` but holds an earlier calibration (its source in use was not read then) is told to calibrate again.
+export function tempcalView(tc) {
+  const o = tc && typeof tc === 'object' ? tc : {};
+  const src = o.source === 'accel' || o.source === 'esp32' ? o.source : 'none';
+  const nowText = src !== 'none' && fin(o.temp_c) ? t('tcNow', { v: o.temp_c, s: STR['tcSrc_' + src] }) : STR.tcNowNone;
+  const calibrated = o.calibrated === true;
+  const part = (x) => (x && typeof x === 'object' ? x : {});
+  const holds = fin(o.room_c) || fin(part(o.accel).offset_c) || fin(part(o.esp32).offset_c);
+  const calText = calibrated ? (fin(o.room_c) ? t('tcCal', { v: fmtDip(o.room_c) }) : STR.tcCalNoRoom) : holds ? STR.tcNotCalAgain : STR.tcNotCal;
+  const row = (name, x) => {
+    const p = part(x);
+    return { name, reading: fin(p.raw_c) ? tcReading(p.raw_c) : STR.tcDash, offset: fin(p.offset_c) ? tcOffset(p.offset_c) : STR.tcDash };
+  };
+  const notes = [];
+  if (part(o.accel).valid === true && part(o.accel).settled === false) notes.push(STR.tcSettling);
+  for (const k of ['accel', 'esp32']) if (part(o[k]).valid === false && fin(part(o[k]).raw_c)) notes.push(STR['tcOutOfRange_' + k]);
+  return { nowText, calText, calibrated, rows: [row(STR.tcRowAccel, o.accel), row(STR.tcRowEsp32, o.esp32)], notes };
+}
+// The question before anything is sent: the value repeated, and that an earlier calibration is replaced.
+export function tempcalConfirmText(v) { return t('tcConfirmQ', { v: fmtDip(v) }); }
+// After a calibration: what the sensor says it stored (`typed`: the value that was sent, for a reply that does not repeat it).
+export function tempcalDoneText(tc, typed) {
+  const o = tc && typeof tc === 'object' ? tc : {};
+  const off = (x) => (x && fin(x.offset_c) ? tcOffset(x.offset_c) : STR.tcOffNone);
+  return t('tcDone', { v: fmtDip(fin(o.room_c) ? o.room_c : typed), a: off(o.accel), e: off(o.esp32) });
+}
 // ---- fuel level calibration (PROTOCOL.md `maint_level`, fw 4.0.1 and later; hello.caps `levelcal`, calibration grant)
 export const LEVEL_CAL_MIN_MM = 0, LEVEL_CAL_MAX_MM = 400;
 // What the installer typed: the dipstick reading, 0 to 400 mm, a point or a comma, hundredths kept (the sensor keeps hundredths too).
@@ -1428,6 +1583,18 @@ export const DEFAULT_CAPS = ['status', 'fill', 'maint', 'ota', 'link', 'regs', '
 export function hasCap(hello, word) {
   const caps = hello && Array.isArray(hello.caps) ? hello.caps : DEFAULT_CAPS;
   return caps.indexOf(word) >= 0;
+}
+// What the Reset to defaults dialog and its "done" text say, for the sensor that is connected: the RS-485 (Modbus) settings only on a sensor that has them (hello.caps
+// `modbus`), the temperature calibration among the kept things only on a sensor that has it (`tempcal`). An older sensor gets the words of the firmware it runs.
+// -> {text, keep, modbus (show the Modbus line of the list), sub (the done text)}
+export function resetTexts(hello) {
+  const modbus = hasCap(hello, 'modbus'), tempcal = hasCap(hello, 'tempcal');
+  return {
+    text: modbus ? STR.rstText : STR.rstTextBase,
+    keep: tempcal ? STR.rstKeep : STR.rstKeepBase,
+    modbus,
+    sub: modbus ? STR.w_resetSub : STR.w_resetSubBase,
+  };
 }
 
 

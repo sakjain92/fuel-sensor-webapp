@@ -118,6 +118,12 @@ input[type=text],input:not([type]),input[inputmode]{min-height:52px;font-size:20
 .dims{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
 .dims label{display:block;font-size:15px;color:var(--mut);font-weight:650}
 .dims input{margin-top:4px;text-align:center;padding:10px 4px}
+.mbf{display:block;font-size:15px;color:var(--mut);font-weight:650;margin:12px 0 4px}
+.tcwrap{overflow-x:auto;margin:0 -4px}
+.tctbl{width:100%;border-collapse:collapse;font-size:15px;font-variant-numeric:tabular-nums}
+.tctbl th{text-align:left;color:var(--mut);font-size:13px;font-weight:600;padding:8px 6px;border-bottom:1px solid var(--line)}
+.tctbl td{padding:8px 6px;border-top:1px solid var(--line)}
+.tctbl th:nth-child(n+2),.tctbl td:nth-child(n+2){text-align:right;white-space:nowrap}
 .prev{font-size:17px;font-weight:650;min-height:24px;margin:12px 0}
 .file{position:relative;overflow:hidden}
 .file input{position:absolute;top:0;left:0;width:100%;height:100%;opacity:0;cursor:pointer}
