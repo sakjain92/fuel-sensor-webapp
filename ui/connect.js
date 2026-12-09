@@ -1,5 +1,5 @@
 // The Connect screen: one big button (Web Bluetooth needs a tap), progress, plain-language errors.
-import { STR, errText } from '../core.js';
+import { STR, errText, chromeAdvice } from '../core.js';
 import { $ } from './dom.js';
 
 // Failures where the sensor may simply be out of reach, taken by another phone, off, or hidden by a missing Android permission.
@@ -41,6 +41,12 @@ export function initConnect(ctx) {
       setBusy(false);
     }
   }
+  // "Open this page in Google Chrome": depends on the browser only (not on the demo, the debug build or the sensor); it never blocks connecting.
+  // On Android the words are a real link that reopens this page in Chrome; elsewhere they are plain text.
+  const advice = chromeAdvice({ navigator, location });
+  $('cnChrome').hidden = !advice.show;
+  if (advice.link) $('cnChromeB').setAttribute('href', advice.link);
+  else $('cnChromeB').removeAttribute('href');
   $('bConnect').addEventListener('click', connect);
   $('bConnectCancel').addEventListener('click', () => { cancelled = true; client.disconnect(); });
   $('bWaitConnect').addEventListener('click', () => ctx.leaveWait(true));

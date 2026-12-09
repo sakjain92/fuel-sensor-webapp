@@ -128,6 +128,9 @@ export class FakeSensor {
     this.chip = o.chip || 'esp32c3';
     this.mtu = o.mtu || 247;                       // negotiated ATT MTU: pieces of mtu-3 bytes
     this.coded = o.coded !== false;                // the phone's radio can do Long Range
+    // The radio mode `auto` and `fast` give (`link.phy`): '1M' = the firmware from 4.0.5 on (no 2M any more), '2M' = older firmware. The app must work with
+    // both: the link line reads "fast (2M)" or "standard (1M)", and a firmware update only needs long range to be off.
+    this.fastPhy = o.phy === '2M' ? '2M' : '1M';
     this.grant = { ...DEFAULT_GRANT, ...(o.grant || {}) };
     this.loginCode = o.loginCode || DEMO_RESPONSE;
     this.statusMs = o.statusMs || 1000;
@@ -172,7 +175,7 @@ export class FakeSensor {
       tokens: 6, tokenAt: 0,
       clockOffsetMs: o.rtc ? (o.rtcOffsetS || 0) * 1000 : null,     // sensor UTC = this clock + offset; null = the sensor does not know the time
       trialUntil: 0, rolledBack: false,
-      link: { mode: 'auto', phy: '2M', pending: false },
+      link: { mode: 'auto', phy: this.fastPhy, pending: false },
       res: { open: false, on: 0, raw: new Array(14).fill(0), probe: null, saved: new Array(14).fill(0), lastMs: 0 },
       emulation: 'electronic',                                       // Resistive Sensor Emulation (set back to electronic by Reset to defaults)   // resistive output calibration
       modbus: { ...MODBUS_DEFAULT },                                 // RS-485 Modbus settings (a board with the port; set back by Reset to defaults)
@@ -228,7 +231,7 @@ export class FakeSensor {
     this.ota = null;
     this.asm = { parts: [], len: 0, skip: false };
     this.s.link = { ...this.s.link, mode: 'auto', pending: false };
-    this.s.link.phy = '2M';
+    this.s.link.phy = this.fastPhy;
   }
   attach(transport) {
     if (!this.online) throw new Error('offline');
@@ -1087,7 +1090,7 @@ export class FakeSensor {
       l.pending = true;
       this._timer('setTimeout', () => {
         l.pending = false;
-        l.phy = req.mode === 'range' ? (this.coded ? 'coded' : '2M') : '2M';
+        l.phy = req.mode === 'range' && this.coded ? 'coded' : this.fastPhy;
         if (this.out && this.subs.has('link')) this._send({ ev: 'link', ...this.linkObject() });
       }, this.linkSwitchMs);
     }
@@ -1238,10 +1241,10 @@ export class FakeSensorTransport {
 // A sensor with demo timing. fast: everything about ten times quicker, for tests and impatient people.
 // rtc: the demo sensor has a clock chip that runs 23 s behind the phone (so the Sensor clock card has something to say); without it the
 // sensor does not know the time until a phone sets it.
-export function createDemo({ fast = false, mac = 'A1B2C3D4E5F6', clock, variant = 'production', rtc = false } = {}) {
+export function createDemo({ fast = false, mac = 'A1B2C3D4E5F6', clock, variant = 'production', rtc = false, phy } = {}) {
   const k = fast ? 10 : 1;
   const sensor = new FakeSensor({
-    clock, mac, variant, rtc, rtcOffsetS: -23, level_mm: 123.45, burnLps: 0.02 * k, pourLps: 1.5 * k,
+    clock, mac, variant, rtc, phy, rtcOffsetS: -23, level_mm: 123.45, burnLps: 0.02 * k, pourLps: 1.5 * k,
     settleMinS: fast ? 2 : 8, settleMaxS: fast ? 6 : 20, rebootMs: fast ? 1500 : 4000, trialMs: fast ? 1500 : 8000,
     linkSwitchMs: fast ? 300 : 1200, coredump: 1500, flog: true,
   });

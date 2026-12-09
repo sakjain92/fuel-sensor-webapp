@@ -108,6 +108,10 @@ input[type=text],input:not([type]),input[inputmode]{min-height:52px;font-size:20
 .msg.bad{border-color:var(--bad);background:var(--tbad)}
 .msg.ok{border-color:var(--ok);background:var(--tok)}
 .msg.warn{border-color:var(--warn);background:var(--twarn)}
+/* Connect screen: "open this page in Google Chrome" in a browser that is not Chrome. Amber (a warning, nothing is broken: never the red of the bars), thicker and bolder than .msg.warn */
+.chromebar{border:3px solid var(--warn);background:var(--twarn);border-radius:6px;padding:8px 12px;margin:8px 0;font-size:16px;font-weight:700;line-height:1.35}
+.chromebar::before{content:"!";content:"!" / "";display:inline-block;width:24px;height:21px;margin-right:8px;vertical-align:-3px;background:var(--warn);color:var(--warn2);clip-path:polygon(50% 0,100% 100%,0 100%);font-size:14px;font-weight:800;line-height:26px;text-align:center}
+.chromebar a[href]{color:var(--acc);text-decoration:underline;text-underline-offset:3px;padding:6px 0}
 .hint{color:var(--mut);font-size:15px}
 .confirm{border:2px solid var(--warn);background:var(--twarn);border-radius:6px;padding:12px;margin-top:8px}
 .rstl{margin:4px 0 6px;padding-left:1.2em}

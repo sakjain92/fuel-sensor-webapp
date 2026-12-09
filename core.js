@@ -107,6 +107,8 @@ export const STRINGS = {
     cn_connecting: 'Connecting to the sensor…',
     cn_starting: 'Starting…',
     cn_demo: 'Demo mode: a simulated sensor. No Bluetooth is used.',
+    cn_chromeA: 'For the best experience,',
+    cn_chromeB: 'open this page in Google Chrome',
     cn_h1: 'The sensor can talk to one phone at a time.',
     cn_h2: 'If it doesn\'t show up in the list:',
     cn_h2a: 'Disconnect the other phone first.',
@@ -161,7 +163,7 @@ export const STRINGS = {
     e_confirm: 'The reset was not confirmed.',
     e_busy: 'The sensor is busy (an update is running, or it is still starting). Try again in a moment.',
     e_no_dump: 'There is no crash report on the sensor.',
-    e_link_mode: 'Switch the radio to fast mode first.',
+    e_link_mode: 'Turn off long-range mode first.',
     e_other: 'The sensor reported a problem: {m}',
 
     // Maintenance and login
@@ -453,7 +455,7 @@ export const STRINGS = {
     fwInstallAny: 'Install this file',
     fwFailed: 'The update did not finish',
     fwKeep: 'Keep this screen on and stay close to the sensor until the update has finished.',
-    fwRadio: 'Switching the radio to fast mode…',
+    fwRadio: 'Preparing the radio…',
     fwBegin: 'Starting the update…',
     fwSending: 'Sending… {p} %',
     fwBytes: '{a} of {b}',
@@ -641,7 +643,7 @@ export const STRINGS = {
     lrNoSupport: 'This phone did not switch to long range, so the radio stays on {p}. Not every phone supports it.',
     lrOkCoded: 'Long range is active.',
     lrFail: 'Could not change the radio mode: {e}',
-    lrSlow: 'In long-range mode only status and registers are available. Firmware updates need fast mode.',
+    lrSlow: 'In long-range mode only status and registers are available. Turn it off before a firmware update.',
 
     // Debug logs
     lgTitle: 'Device log',
@@ -690,8 +692,8 @@ export const STRINGS = {
     vizFlagDelay: 'Frame delayed',
     vizFlagCal: 'The radar needs a calibration',
     vizFlagLost: 'Frames lost before this one',
-    vizLinkMode: 'The stream needs the fast link, and the link is in long-range mode.',
-    vizSwitchFast: 'Switch to fast and start',
+    vizLinkMode: 'The stream does not work while long-range mode is on.',
+    vizSwitchFast: 'Turn off long-range mode and start',
     vizErr: 'Could not start the stream: {e}',
     vizLost: 'The stream stopped.',
 
@@ -810,7 +812,7 @@ export const STRINGS = {
     recStop_resume_failed: 'it could not go on',
     recStop_user_disconnect: 'you disconnected',
     recStartErr: 'Could not start: {e}',
-    recStartErr_link_mode: 'The stream needs the fast link. Switch the link to fast first (More details, long-range off).',
+    recStartErr_link_mode: 'The stream does not work while long-range mode is on. Turn it off first (More details, long-range off).',
     recStartErr_other_sensor: 'This recording belongs to another sensor.',
     recStartErr_not_connected: 'Connect to the sensor first.',
     recStartErr_storage: 'The phone could not store the recording: {e}',
@@ -1190,6 +1192,34 @@ export function browserSupport(env) {
   const nav = env && env.navigator;
   if (nav && nav.bluetooth && typeof nav.bluetooth.requestDevice === 'function') return { ok: true };
   return { ok: false, reason: env && env.isSecureContext === false ? 'insecure' : 'no_bluetooth' };
+}
+// The "open this page in Google Chrome" bar of the Connect screen: {show, link}. It depends on the browser only (never on the sensor, the demo
+// or debug mode) and it is only a warning: connecting works in any browser that has Web Bluetooth. A false alarm in real Chrome is the worst
+// outcome, so the bar shows only when the browser is positively identified as something else:
+//  1. iOS (every browser there lacks Web Bluetooth and gets the full-page message instead): never.
+//  2. A browser that reports its brands (navigator.userAgentData.brands): Chrome says "Google Chrome" (headless: "HeadlessChrome", Chrome for
+//     Testing: "Google Chrome for Testing"); anything else (Edge, Samsung Internet, Opera, Brave, a bare Chromium) shows the bar. Vivaldi
+//     claims "Google Chrome": no bar.
+//  3. No brands: only a known browser token in the user-agent text shows the bar (a Chrome-like text alone never does).
+//  4. On Android the bar carries a link that reopens this same page in Chrome (an intent: URL; the #hash is dropped: it breaks the intent, and
+//     the page's own routes would not carry over anyway). Computers, iOS and Samsung DeX (desktop mode): plain text, link null.
+export const CHROME_BRANDS = ['google chrome', 'headlesschrome', 'google chrome for testing'];
+const OTHER_BROWSER_UA = /\b(?:SamsungBrowser|Edg|EdgA|Edge|OPR|OPT|Opera|Firefox|YaBrowser|UCBrowser|UBrowser|MiuiBrowser|HeyTapBrowser|DuckDuckGo|Silk|Puffin|QQBrowser|MQQBrowser|Whale)\//;
+export function chromeAdvice(env) {
+  const nav = (env && env.navigator) || {};
+  const ua = typeof nav.userAgent === 'string' ? nav.userAgent : '';
+  const uad = nav.userAgentData && typeof nav.userAgentData === 'object' ? nav.userAgentData : null;
+  const platform = uad && typeof uad.platform === 'string' ? uad.platform : '';
+  if (/iPhone|iPad|iPod/.test(ua) || platform === 'iOS') return { show: false, link: null };
+  const brands = uad && Array.isArray(uad.brands) ? uad.brands.map((b) => String((b && b.brand) || '').trim().toLowerCase()).filter(Boolean) : [];
+  const show = brands.length ? !brands.some((b) => CHROME_BRANDS.includes(b)) : OTHER_BROWSER_UA.test(ua);
+  if (!show) return { show: false, link: null };
+  const loc = (env && env.location) || {};
+  const android = platform === 'Android' || /Android/.test(ua);
+  const link = android && loc.host
+    ? 'intent://' + loc.host + (loc.pathname || '') + (loc.search || '') + '#Intent;scheme=' + String(loc.protocol || 'https:').replace(':', '') + ';package=com.android.chrome;end'
+    : null;
+  return { show: true, link };
 }
 // ?d=PROCOM-SENSOR-<12 uppercase hex> -> {name, mac}; the bare 12 digits are accepted too; anything else -> null.
 export function parseSensorId(search) {
