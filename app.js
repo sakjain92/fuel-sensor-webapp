@@ -193,6 +193,22 @@ async function main() {
     },
   };
 
+  // TEMPORARY (16 Dec 2026, to be removed): 10 taps on the Procom logo in a row (each within 1.5 s of the last) switch this page to the
+  // technician view, like ?verbose=1. Kept only in memory: a refresh, a restart or the home-screen icon starts in the operator view again.
+  {
+    let taps = 0, last = 0;
+    document.querySelector('header.top .brand').addEventListener('click', () => {
+      const t = Date.now();
+      taps = t - last <= 1500 ? taps + 1 : 1;
+      last = t;
+      if (taps < 10 || ctx.verbose) return;
+      q.verbose = true;
+      ctx.verbose = true;
+      bus.emit('maint');                      // the screens that differ for technicians draw again (as at a Maintenance login)
+      route();
+    });
+  }
+
   screens.pConnect = initConnect(ctx);
   screens.pHome = initHome(ctx);
   const fillUi = initFill(ctx);
