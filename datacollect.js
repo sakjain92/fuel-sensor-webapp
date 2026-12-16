@@ -51,8 +51,8 @@ const json = (o) => utf8(JSON.stringify(o, null, 2) + '\n');
 
 // ctl: {cancelled: false}; the page sets cancelled and calls ctl.abortDownload() (set here, only while THIS save's own field log download runs)
 // when the operator taps Cancel: a download that the Field log page started is never stopped from here.
-// fillLog: async () => the history of the fill reports or null. Firmware before 4.0.6 gives it only after a login (PROTOCOL.md 4.4, 5), so the
-// page passes it only while Maintenance is unlocked (maint.readFillLog). Firmware 4.0.6 and later answers without a login and says so with
+// fillLog: async () => the history of the fill reports or null. Firmware before 4.0.7 gives it only after a login (PROTOCOL.md 4.4, 5), so the
+// page passes it only while Maintenance is unlocked (maint.readFillLog). Firmware 4.0.7 and later answers without a login and says so with
 // hello.caps `fill_log_open`: then the collector reads it itself. Otherwise (an older firmware, no login) the item is not asked for and not
 // listed: the file simply has no fill reports, and nothing else changes (no error, no extra step).
 export async function collectSensorData({
@@ -65,7 +65,7 @@ export async function collectSensorData({
   const mac = String(hello.mac || '').toUpperCase();
   const debug = hello.variant === 'debug';
   const caps = Array.isArray(hello.caps) ? hello.caps : [];
-  // the history of the fill reports: the page's reader (Maintenance unlocked), or the sensor's open one (hello.caps `fill_log_open`, firmware 4.0.6), or none
+  // the history of the fill reports: the page's reader (Maintenance unlocked), or the sensor's open one (hello.caps `fill_log_open`, firmware 4.0.7), or none
   const ownFillLog = caps.includes('fill_log_open') ? async () => ({ ok: true, log: await loadFillLog({ request: (cmd, fields) => ask(cmd, fields) }) }) : null;
   const fillLogReader = ownFillLog || fillLog;                  // the own reader first: it obeys Cancel and the same-sensor check
   const steps = ['hello', 'status', 'regs', 'clock', 'link', 'fill_state'];

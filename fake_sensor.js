@@ -519,8 +519,8 @@ export class FakeSensor {
 
   // ------------------------------------------------------------------ commands: general and login
   cmd_hello() { return { proto: 1, fw: this.s.fw, variant: this.variant, chip: this.chip, mac: this.mac, caps: this._caps(), min_app: 1 }; }
-  // firmware 4.0.6 and later answers fill_log without a login and says so in hello.caps (`fill_log_open`); older firmware keeps no_session
-  _fillLogOpen() { const v = String(this.s.fw).split('.').map(Number); return v[0] > 4 || (v[0] === 4 && (v[1] > 0 || v[2] >= 6)); }
+  // firmware 4.0.7 and later answers fill_log without a login and says so in hello.caps (`fill_log_open`); older firmware keeps no_session
+  _fillLogOpen() { const v = String(this.s.fw).split('.').map(Number); return v[0] > 4 || (v[0] === 4 && (v[1] > 0 || v[2] >= 7)); }
   _caps() { return ['status', 'fill', 'maint', 'ota', 'link', 'regs', 'clock', 'capacity'].concat(this.chip === 'esp32c3' ? ['rescal', 'modbus', 'range'] : [], this.levelcal ? ['levelcal'] : [], ['tempcal'], this.variant === 'debug' ? ['logs', 'raw'] : [], this.flogOpt ? ['flog'] : [], this._fillLogOpen() ? ['fill_log_open'] : []); }
   cmd_ping() { return {}; }
 
@@ -1085,9 +1085,9 @@ export class FakeSensor {
     }
   }
   // The history of the newest 50 reports (litres, times, the site, the operator's position): any login, maintenance or service. Without one
-  // it answers no_session (firmware before 4.0.6); the newest report alone is public (fill_state `last`).
+  // it answers no_session (firmware before 4.0.7); the newest report alone is public (fill_state `last`).
   cmd_fill_log(req) {
-    if (!this._fillLogOpen()) this._need('any');                       // (fw 4.0.6: open)
+    if (!this._fillLogOpen()) this._need('any');                       // (fw 4.0.7: open)
     const from = req.from === undefined ? 0 : req.from;
     if (!isUint(from)) throw new Err('bad_input', 'from');
     const all = this.s.reports, reports = [];
