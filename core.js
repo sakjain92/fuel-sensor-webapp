@@ -135,6 +135,7 @@ export const STRINGS = {
     bt_off: 'disconnected',
     bt_connected: 'connected',
     bt_signal: 'signal {s} ({d} dBm)',
+    bt_signalShort: 'signal {s}',
     bt_signalNone: 'signal not measured',
     bt_sig_strong: 'strong',
     bt_sig_good: 'good',
@@ -509,6 +510,7 @@ export const STRINGS = {
     frBadL: 'Enter the litres you filled, for example 50 or 50.5.',
     frRestarted: 'The sensor restarted during this fill. The report says so.',
     frDoneMsg: 'Fill report #{n} is signed. Copy it or send it on WhatsApp.',
+    frDoneMsgOp: 'Fill report #{n} is signed.',   // operator view: the Last fill report card is hidden; Download fuel fill report follows right under it
     frLast: 'Last fill report',
     frFigs: 'Operator {o}',
     frNotCal: 'The fuel level is not calibrated. A fill can be recorded after the fuel level calibration.',
@@ -516,13 +518,47 @@ export const STRINGS = {
     frFlags: 'Check: {f}',
     frCopy: 'Copy',
     frWa: 'Send on WhatsApp',
-    frFile: 'Share report file',
-    frFileHint: 'The file is encrypted for your IT team. Only they can open it: send it on as it is.',
-    frFileTest: 'Test encryption key: IT cannot open this file yet.',
-    frFileMaking: 'Preparing the file…',
-    frFileShared: 'File shared.',
+    frFileShared: 'File shared.',                          // (Maintenance: Share all fill reports)
     frFileSaved: 'File saved to the Downloads folder.',
-    frFileFail: 'Could not prepare the file.',
+    // Download fuel fill report (ui/fillfile.js): the newest signed fill report in one encrypted file; its ready state and messages are the df* ones
+    ffSave: 'Download fuel fill report',
+    ffSaveLast: 'Download last fuel fill report',            // the sensor's newest report was not made in this session (an earlier fill, or another phone)
+    ffHintLast: 'Puts the last fill report of this sensor (#{n}) into one file.',
+
+    // Download sensor data (DATAFILE.md): everything the sensor gives, in one encrypted file that the operator shares (or saves to Downloads)
+    dfSave: 'Download sensor data',
+    dfHint: 'Reads all the data of this sensor into one file.',
+    dfStep: 'Reading the sensor: {what} ({n} of {m})',
+    dfFieldLog: 'Reading the field log: {p} %',
+    dfPacking: 'Packing and encrypting the file…',
+    dfNear: 'Stay close to the sensor and keep this screen on. This can take up to 3 to 4 minutes.',
+    dfWhat_hello: 'sensor details',
+    dfWhat_status: 'status',
+    dfWhat_regs: 'readings',
+    dfWhat_clock: 'clock',
+    dfWhat_link: 'Bluetooth link',
+    dfWhat_fillstate: 'fill report state',
+    dfWhat_filllog: 'fill reports',
+    dfWhat_fieldlog: 'field log',
+    dfWhat_devicelog: 'device log',
+    dfReady: 'The file {name} is ready.',
+    dfReadyError: 'The file {name} is ready. 1 item could not be read from the sensor and is left out.',
+    dfReadyErrors: 'The file {name} is ready. {n} items could not be read from the sensor and are left out.',
+    dfShare: 'Share now',
+    dfToDownloads: 'Save to Downloads instead',
+    dfAgain: 'Read the sensor again',
+    dfShared: 'The file was shared.',
+    dfShareFail: 'The file could not be shared ({e}). You can save it to Downloads instead.',
+    dfTooBig: 'The file ({mb} MB) is too big for the Share button. It is saved as {name} in your Downloads folder: send it from there.',
+    dfTooBigError: 'The file ({mb} MB) is too big for the Share button. It is saved as {name} in your Downloads folder: send it from there. 1 item could not be read from the sensor and is left out.',
+    dfTooBigErrors: 'The file ({mb} MB) is too big for the Share button. It is saved as {name} in your Downloads folder: send it from there. {n} items could not be read from the sensor and are left out.',
+    dfDone: 'Saved {name} in your Downloads folder.',
+    dfDoneError: 'Saved {name} in your Downloads folder. 1 item could not be read from the sensor and is left out.',
+    dfDoneErrors: 'Saved {name} in your Downloads folder. {n} items could not be read from the sensor and are left out.',
+    dfCancelling: 'Cancelling…',
+    dfCancelled: 'Cancelled. Nothing was saved.',
+    dfFail: 'The file could not be saved: {e}',
+    dfNoLink: 'The sensor is not connected. Connect and try again.',
     frTimeNA: 'time unknown',
     frLocating: 'Getting your location…',
     frLocHint: 'The report records where you pressed Start.',
@@ -1178,11 +1214,12 @@ export function phyText(phy) {
   return phy ? t('bt_phy_unknown', { p: phy }) : '';
 }
 // "connected · signal good (-62 dBm) · fast (2M)" from the latest `link` reply/event.
-export function linkSummary(link) {
+// short (the operator view, no ?verbose=1): the signal word only, without the dBm figure and the radio mode
+export function linkSummary(link, { short = false } = {}) {
   const parts = [STR.bt_connected];
-  if (link && fin(link.rssi)) parts.push(t('bt_signal', { s: signalWord(link.rssi), d: Math.round(link.rssi) }));
+  if (link && fin(link.rssi)) parts.push(short ? t('bt_signalShort', { s: signalWord(link.rssi) }) : t('bt_signal', { s: signalWord(link.rssi), d: Math.round(link.rssi) }));
   else parts.push(STR.bt_signalNone);
-  if (link && link.phy) parts.push(phyText(link.phy));
+  if (!short && link && link.phy) parts.push(phyText(link.phy));
   return parts.join(' · ');
 }
 
@@ -1230,7 +1267,7 @@ export function parseSensorId(search) {
 }
 export function parseQuery(search) {
   const p = new URLSearchParams(String(search || ''));
-  return { demo: p.get('demo') === 'fast' ? 'fast' : p.get('demo') === '1' ? 'normal' : '', debug: p.get('debug') === '1', rtc: p.get('rtc') === '1', sensor: parseSensorId(search) };
+  return { demo: p.get('demo') === 'fast' ? 'fast' : p.get('demo') === '1' ? 'normal' : '', debug: p.get('debug') === '1', rtc: p.get('rtc') === '1', verbose: p.get('verbose') === '1', sensor: parseSensorId(search) };
 }
 
 // ---------------------------------------------------------------- time and position

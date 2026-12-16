@@ -99,3 +99,12 @@ export function bytesEqual(a, b) {
   for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
   return true;
 }
+
+// CRC-32 (IEEE 802.3, the zlib crc32) of b[o .. o+n).
+let T32 = null;
+export function crc32(b, o = 0, n = b.length - o) {
+  if (!T32) { T32 = new Uint32Array(256); for (let i = 0; i < 256; i++) { let c = i; for (let k = 0; k < 8; k++) c = c & 1 ? (c >>> 1) ^ 0xedb88320 : c >>> 1; T32[i] = c >>> 0; } }
+  let c = 0xffffffff;
+  for (let i = 0; i < n; i++) c = (c >>> 8) ^ T32[(c ^ b[o + i]) & 0xff];
+  return (c ^ 0xffffffff) >>> 0;
+}

@@ -12,6 +12,8 @@ import { $, applyStrings, busy } from './ui/dom.js';
 import { initConnect } from './ui/connect.js';
 import { initHome } from './ui/home.js';
 import { initFill } from './ui/fill.js';
+import { initDataFile } from './ui/datafile.js';
+import { initFillFile } from './ui/fillfile.js';
 import { initLogin } from './ui/login.js';
 import { initMaint } from './ui/maint.js';
 import { initFw } from './ui/fw.js';
@@ -72,7 +74,7 @@ async function main() {
   const client = new JsonLinesClient(transport, { clock });
   const maint = new Maintenance({ client, clock });
   const geo = browserGeo();
-  const fill = new FillFlow({ client, geo, storage: makeStorage(), clock, mac: q.sensor ? q.sensor.mac : '' });
+  const fill = new FillFlow({ client, geo, storage: makeStorage(), clock, mac: q.sensor ? q.sensor.mac : '', tech: () => !!q.verbose || !!maint.active });
   const link = new LinkControl({ client, clock });
   const feed = new RawFeed({ client });                          // the raw radar stream, shared by the live plot and the recorder
   const flog = new FieldLog({ client, store: new LazyFlogStore(), clock, app: { build: BUILD } });         // (the phone's database is only created when the field log is used)
@@ -84,6 +86,9 @@ async function main() {
       if (h === location.hash.replace(/^#/, '')) route(); else location.hash = h;
     },
   };
+  // The technician pages (registers, device log, field log, recording) and the details on Home: only with ?verbose=1 in the address,
+  // or while Maintenance is unlocked. Without them the site operator sees the operator view (README "Operator view").
+  const tech = () => ctx.verbose || maint.active;
   function route() {
     if (app.wait) { showPage('pWait'); return; }
     if (!client.connected && !app.lost) { showPage('pConnect'); return; }
@@ -94,10 +99,10 @@ async function main() {
       if ((maint.active && maint.grant.firmware) || screens.pFw.holdsResult) showPage('pFw'); else nav.go('maint');
     } else if (h === 'res') {
       if (maint.active && maint.grant.settings && hasCap(client.hello, 'rescal')) showPage('pRes'); else nav.go('maint');
-    } else if (h === 'regs') showPage('pRegs');
-    else if (h === 'logs' && ctx.variant === 'debug') showPage('pLogs');
-    else if (h === 'flog' && hasCap(client.hello, 'flog')) showPage('pFlog');          // (any build: the sensor says it keeps a field log)
-    else if (h === 'viz' && ctx.variant === 'debug' && hasCap(client.hello, 'raw')) showPage('pViz');
+    } else if (h === 'regs' && tech()) showPage('pRegs');
+    else if (h === 'logs' && tech() && ctx.variant === 'debug') showPage('pLogs');
+    else if (h === 'flog' && tech() && hasCap(client.hello, 'flog')) showPage('pFlog');          // (any build: the sensor says it keeps a field log)
+    else if (h === 'viz' && tech() && ctx.variant === 'debug' && hasCap(client.hello, 'raw')) showPage('pViz');
     else showPage('pHome');
   }
 
@@ -157,15 +162,17 @@ async function main() {
   maint.on('ended', (reason) => {
     bus.emit('maint');
     if (reason === 'device') screens.pLogin.setMessage(STR.sessEnded);
-    if (app.page === 'pMaint' || app.page === 'pFw' || app.page === 'pRes') route();
+    // the Maintenance pages, and the technician pages that only an unlocked Maintenance opened in the operator view (route() gates them on tech())
+    if (['pMaint', 'pFw', 'pRes', 'pRegs', 'pFlog', 'pLogs', 'pViz'].includes(app.page)) route();
   });
 
   // ---- the context the screens use
   const ctx = {
-    $, client, app, bus, clock, maint, fill, link, geo, nav, recorder, feed, flog, mode: q.demo ? 'demo' : 'ble', sensor: q.sensor,
+    $, client, app, bus, clock, maint, fill, link, geo, nav, recorder, feed, flog, mode: q.demo ? 'demo' : 'ble', sensor: q.sensor, verbose: q.verbose,
     // the capacitive sensor's Bluetooth broadcast (capble.js)
     adv: { supported: !!navigator.bluetooth, canWatch: typeof BluetoothDevice === 'undefined' ? null : 'watchAdvertisements' in BluetoothDevice.prototype, choose: (o) => requestEscort(navigator.bluetooth, o), open: escortOpen, close: escortClose },
     demoCode: demoKit ? demoKit.loginCode : '', variant: '',
+    dataSaving: false,                    // Download sensor data is running (ui/datafile.js): the Fill report card does not offer Start meanwhile
     pace: q.demo === 'fast' ? { firstTryMs: 1500, retryMs: 500, dropWaitMs: 8000, giveUpMs: 6500 } : { firstTryMs: 5000, retryMs: 3000 },
     onConnected,
     disconnect,
@@ -189,6 +196,8 @@ async function main() {
   screens.pConnect = initConnect(ctx);
   screens.pHome = initHome(ctx);
   const fillUi = initFill(ctx);
+  initDataFile(ctx);
+  initFillFile(ctx);
   screens.pLogin = initLogin(ctx);
   screens.pMaint = initMaint(ctx);
   screens.pFw = initFw(ctx);

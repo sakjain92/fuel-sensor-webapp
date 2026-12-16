@@ -15,9 +15,9 @@ const POLL_IDLE_MS = 15000;
 const STORE_PREFIX = 'mrm.fill.';
 
 export class FillFlow extends Emitter {
-  constructor({ client, geo, storage, clock = realClock, mac = '', tzOffsetMin = () => new Date().getTimezoneOffset() }) {
+  constructor({ client, geo, storage, clock = realClock, mac = '', tzOffsetMin = () => new Date().getTimezoneOffset(), tech = () => true }) {
     super();
-    Object.assign(this, { client, geo, storage, clock, mac, tzOffsetMin });
+    Object.assign(this, { client, geo, storage, clock, mac, tzOffsetMin, tech });   // tech(): technician view (?verbose=1 or Maintenance unlocked)
     this.fs = null;                 // last fill_state reply
     this.fsAt = 0;
     this.stage = 'unknown';         // the device's stage once known: idle | filling | measuring | ready
@@ -202,7 +202,7 @@ export class FillFlow extends Emitter {
       this.lastReport = r.report;
       this.stage = 'idle';
       this.fs = { enabled: true, stage: 'idle' };
-      this._say('ok', t('frDoneMsg', { n: r.report.serial }));
+      this._say('ok', t(this.tech() ? 'frDoneMsg' : 'frDoneMsgOp', { n: r.report.serial }));
       this.emit('report', r.report);
       return { ok: true, report: r.report };
     } catch (e) {
@@ -212,7 +212,7 @@ export class FillFlow extends Emitter {
       if (!(e instanceof ProtocolError) && r && r.serial !== before && Number.isFinite(r.operator_l) && Math.abs(r.operator_l - p.v) < 0.005) {
         this._clearTracking();
         this.stage = 'idle';
-        this._say('ok', t('frDoneMsg', { n: r.serial }));
+        this._say('ok', t(this.tech() ? 'frDoneMsg' : 'frDoneMsgOp', { n: r.serial }));
         this.emit('report', r);
         return { ok: true, report: r };
       }

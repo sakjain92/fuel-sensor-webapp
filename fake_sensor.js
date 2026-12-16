@@ -519,7 +519,9 @@ export class FakeSensor {
 
   // ------------------------------------------------------------------ commands: general and login
   cmd_hello() { return { proto: 1, fw: this.s.fw, variant: this.variant, chip: this.chip, mac: this.mac, caps: this._caps(), min_app: 1 }; }
-  _caps() { return ['status', 'fill', 'maint', 'ota', 'link', 'regs', 'clock', 'capacity'].concat(this.chip === 'esp32c3' ? ['rescal', 'modbus', 'range'] : [], this.levelcal ? ['levelcal'] : [], ['tempcal'], this.variant === 'debug' ? ['logs', 'raw'] : [], this.flogOpt ? ['flog'] : []); }
+  // firmware 4.0.6 and later answers fill_log without a login and says so in hello.caps (`fill_log_open`); older firmware keeps no_session
+  _fillLogOpen() { const v = String(this.s.fw).split('.').map(Number); return v[0] > 4 || (v[0] === 4 && (v[1] > 0 || v[2] >= 6)); }
+  _caps() { return ['status', 'fill', 'maint', 'ota', 'link', 'regs', 'clock', 'capacity'].concat(this.chip === 'esp32c3' ? ['rescal', 'modbus', 'range'] : [], this.levelcal ? ['levelcal'] : [], ['tempcal'], this.variant === 'debug' ? ['logs', 'raw'] : [], this.flogOpt ? ['flog'] : [], this._fillLogOpen() ? ['fill_log_open'] : []); }
   cmd_ping() { return {}; }
 
   // ------------------------------------------------------------------ the field log (FIELDLOG.md 7; open, no login)
@@ -1065,10 +1067,27 @@ export class FakeSensor {
     this.fill = { stage: 'idle' };
     return { report };
   }
+  // Test helper: n finished fill reports, newest first, as if the operator had confirmed them (litres, litres + 1, ...).
+  seedReports(n, litres = 40) {
+    const s = this.s;
+    for (let i = 0; i < n; i++) {
+      s.serial++; s.sinceReset++;
+      const l = litres + i;
+      s.reports.unshift({
+        serial: s.serial, since_reset: s.sinceReset,
+        line: 'Fill report #' + s.serial + ' · PROCOM-SENSOR-' + this.mac + ' · time unknown · operator ' + l.toFixed(1) + ' L · sensor ' + l.toFixed(1) + ' L',
+        code: 'FR-' + crockfordFrom(this.mac + s.serial + ':' + l, 24),
+        operator_l: l, sensor_l: l, drained_l: 0, level_before_mm: 100, level_after_mm: 200, lpmm: r6(l / 100),
+        phone_start: 0, phone_end: 0, tz_min: 330, duration_s: 60, lookback_s: 0, gen: 1, settings_changes: s.changes, flags: 0,
+        site_id: s.site_id, site_lat: s.site_lat, site_lon: s.site_lon, op_lat: null, op_lon: null, moved_m: null, dev_utc_start: null, dev_utc_end: null,
+      });
+      if (s.reports.length > 50) s.reports.length = 50;
+    }
+  }
   // The history of the newest 50 reports (litres, times, the site, the operator's position): any login, maintenance or service. Without one
-  // it answers no_session; the newest report alone is public (fill_state `last`).
+  // it answers no_session (firmware before 4.0.6); the newest report alone is public (fill_state `last`).
   cmd_fill_log(req) {
-    this._need('any');
+    if (!this._fillLogOpen()) this._need('any');                       // (fw 4.0.6: open)
     const from = req.from === undefined ? 0 : req.from;
     if (!isUint(from)) throw new Err('bad_input', 'from');
     const all = this.s.reports, reports = [];

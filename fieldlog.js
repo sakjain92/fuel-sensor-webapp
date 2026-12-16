@@ -6,7 +6,7 @@
 //   buildSeries / summarize  what the plots and the tiles use
 //   buildFieldLogFile        the .jsonl file (FIELDLOG.md 10)
 //   FieldLog                 the download (flog_sync, flog_info, flog_read ...), the store, the notes, the check before a firmware update
-import { Emitter, base64Decode, base64Encode, realClock, utf8 } from './util.js';
+import { Emitter, base64Decode, base64Encode, realClock, utf8, crc32 } from './util.js';
 import { ProtocolError, TimeoutError, DisconnectedError } from './ble.js';
 import { phoneClock } from './core.js';
 import { parseRefValue } from './recorder.js';
@@ -25,7 +25,7 @@ export const CELLS_PER_DAY = 2048;                        // about (FIELDLOG.md 
 export const UNREAD_CELLS = 64;                           // less than this on the sensor and not on the phone is not worth a warning before an update
 
 // ---------------------------------------------------------------- checksums
-let T16 = null, T32 = null;
+let T16 = null;
 // CRC-16/CCITT-FALSE: poly 0x1021, init 0xFFFF, not reflected, no final xor.
 export function crc16(b, o = 0, n = b.length - o) {
   if (!T16) { T16 = new Uint16Array(256); for (let i = 0; i < 256; i++) { let c = i << 8; for (let k = 0; k < 8; k++) c = c & 0x8000 ? ((c << 1) ^ 0x1021) & 0xffff : (c << 1) & 0xffff; T16[i] = c; } }
@@ -33,13 +33,8 @@ export function crc16(b, o = 0, n = b.length - o) {
   for (let i = 0; i < n; i++) c = ((c << 8) & 0xffff) ^ T16[((c >> 8) ^ b[o + i]) & 0xff];
   return c;
 }
-// CRC-32 (IEEE 802.3, the zlib crc32).
-export function crc32(b, o = 0, n = b.length - o) {
-  if (!T32) { T32 = new Uint32Array(256); for (let i = 0; i < 256; i++) { let c = i; for (let k = 0; k < 8; k++) c = c & 1 ? (c >>> 1) ^ 0xedb88320 : c >>> 1; T32[i] = c >>> 0; } }
-  let c = 0xffffffff;
-  for (let i = 0; i < n; i++) c = (c >>> 8) ^ T32[(c ^ b[o + i]) & 0xff];
-  return (c ^ 0xffffffff) >>> 0;
-}
+// CRC-32 (IEEE 802.3, the zlib crc32): lives in util.js (zip.js uses it too), re-exported here.
+export { crc32 };
 
 // ---------------------------------------------------------------- cells
 const view = (c) => new DataView(c.buffer, c.byteOffset, c.byteLength);
@@ -546,8 +541,9 @@ export class FieldLog extends Emitter {
 
   // Everything the phone holds of one log of this sensor (the newest downloaded unless `key`): {mac, key, id, dev, visits, pages, kind (the
   // store), older: the keys of the other logs}.
-  async load(key = '') {
-    const mac = this.mac;
+  // `mac`: the sensor whose log is wanted; without it the sensor that is connected now (the link may be gone or be another sensor's by the time a
+  // caller that started with one asks: the sensor data file passes the MAC it started with).
+  async load(key = '', mac = this.mac) {
     const dev = mac ? await this.store.device(mac) : null;
     const k = key || (dev && dev.cur);
     const g = k ? await this.store.gen(mac, k) : null;

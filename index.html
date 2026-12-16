@@ -56,7 +56,7 @@
     <div id="stat" class="stat" role="status"><i></i><span id="statT"></span></div>
     <div class="readout">
       <div class="lit"><span id="lit"></span><small data-t="unitL"></small></div>
-      <div class="mm"><span id="mm"></span> <span data-t="unitMm"></span></div>
+      <div id="mmRow" class="mm"><span id="mm"></span> <span data-t="unitMm"></span></div>
       <div id="bar" class="bar tk" role="progressbar" aria-valuemin="0" aria-valuemax="100"><i id="barI"></i></div>
       <div class="barl"><b id="pct"></b><span id="cap"></span></div>
       <p id="rawLit" class="rawlit"></p>
@@ -106,6 +106,17 @@
     <p id="frMoved" class="msg warn" role="status" hidden></p>
     <p id="frRst" class="msg warn" data-t="frRestarted" hidden></p>
     <p id="frMsg" class="msg" hidden></p>
+    <!-- Download fuel fill report (ui/fillfile.js): here in the operator view; ui/fillfile.js moves it into the Last fill report card for technicians -->
+    <div id="ffBox" class="mt" hidden>
+      <button id="bFfSave" class="btn big" type="button" data-t="ffSave"></button>
+      <p id="ffHint" class="hint" hidden></p>
+      <div id="ffReady" hidden>
+        <p id="ffReadyT" class="msg ok" role="status"></p>
+        <button id="bFfShare" class="btn pri big" type="button" data-t="dfShare"></button>
+        <div class="center"><button id="bFfToDl" class="lnk" type="button" data-t="dfToDownloads"></button></div>
+      </div>
+      <p id="ffMsg" class="msg" role="status" hidden></p>
+    </div>
   </div>
 
   <div id="cLast" class="card" hidden>
@@ -115,9 +126,6 @@
     <div id="frCode" class="code sm"></div>
     <div class="row2"><button id="bFrCopy" class="btn" type="button" data-t="frCopy"></button><a id="aFrWa" class="btn" target="_blank" rel="noopener" data-t="frWa"></a></div>
     <p id="frCopyMsg" class="hint" hidden></p>
-    <button id="bFrFile" class="btn mt" type="button" data-t="frFile"></button>
-    <p id="frFileHint" class="hint"></p>
-    <p id="frFileMsg" class="msg" hidden></p>
   </div>
 
   <details class="card"><summary data-t="details"></summary><dl id="dl" class="dl"></dl></details>
@@ -127,6 +135,23 @@
     <div class="tblwrap"><table class="rawtbl"><thead><tr><th data-t="rawTableL"></th><th data-t="rawTableR"></th></tr></thead>
       <tbody id="rawTableBody"></tbody></table></div>
   </details>
+  <div id="dfBox" class="card" hidden>
+    <button id="bDfSave" class="btn big" type="button" data-t="dfSave"></button>
+    <p id="dfHint" class="hint" data-t="dfHint"></p>
+    <div id="dfProg" hidden>
+      <div class="bar"><i id="dfBar"></i></div>
+      <p id="dfStep" class="big2" role="status"></p>
+      <p class="msg warn" data-t="dfNear"></p>
+      <button id="bDfCancel" class="lnk" type="button" data-t="cancel"></button>
+    </div>
+    <div id="dfReady" hidden>
+      <p id="dfReadyT" class="msg ok" role="status"></p>
+      <button id="bDfShare" class="btn pri big" type="button" data-t="dfShare"></button>
+      <div class="center"><button id="bDfToDl" class="lnk" type="button" data-t="dfToDownloads"></button></div>
+      <div class="center"><button id="bDfAgain" class="lnk" type="button" data-t="dfAgain"></button></div>
+    </div>
+    <p id="dfMsg" class="msg" role="status" hidden></p>
+  </div>
   <button id="bMaint" class="btn big" type="button"></button>
   <button id="bRegs" class="btn gap" type="button" data-t="rgBtn"></button>
   <button id="bFlog" class="btn gap" type="button" data-t="flBtn" hidden></button>

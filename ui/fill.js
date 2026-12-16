@@ -1,14 +1,11 @@
-// The fill-report card on the dashboard and the "last fill report" card with the encrypted file for IT.
+// The fill-report card on the dashboard and the "last fill report" card. The encrypted file for IT (Download fuel fill report) is ui/fillfile.js.
 import { STR, t, fmtClock, fmtWait, fillLineDisplay, fillFigs, fillShareText, waUrl } from '../core.js';
-import { makeReportFile, deliverFile } from '../export.js';
-import { $, msg, busy, copyTxt } from './dom.js';
+import { $, msg, copyTxt } from './dom.js';
 
 const STAGES = ['idle', 'locating', 'nolocation', 'starting', 'filling', 'measuring', 'ready'];
 
 export function initFill(ctx) {
   const flow = ctx.fill;
-  let shown = null;           // signed code of the report whose file is prepared / being prepared
-  let file = null;            // {name, bytes, mime, isTestKey}
 
   function render() {
     const v = flow.view;
@@ -25,11 +22,14 @@ export function initFill(ctx) {
     tick();
     $('frLocLine').hidden = !(open && !v.fix);                      // only a missing position is worth a line; a saved one is not shown
     if (open && !v.fix) $('frLocLine').textContent = STR.frLocNone;
-    $('frMoved').hidden = !(open && v.movedWarn);
-    if (open && v.movedWarn) $('frMoved').textContent = t('frMoved', { m: v.movedM });
+    // the "you moved" warning is for technicians only (?verbose=1 or Maintenance unlocked); the report still records the move
+    const movedShown = open && v.movedWarn && (!!ctx.verbose || !!(ctx.maint && ctx.maint.active));
+    $('frMoved').hidden = !movedShown;
+    if (movedShown) $('frMoved').textContent = t('frMoved', { m: v.movedM });
     $('frRst').hidden = !(open && v.restarted);
     msg('frMsg', v.message && v.message.text, v.message && v.message.kind);
     for (const id of ['bFrStart', 'bFrEnd', 'bFrOk', 'bFrRetry']) $(id).disabled = v.busy;
+    if (ctx.dataSaving) $('bFrStart').disabled = true;                 // (Download sensor data has the link to itself: ui/datafile.js)
     renderLast(v.lastReport);
   }
   // A sensor that has the fuel level calibration (firmware 4.0.1 and later: its status has `calibrated`) and is not calibrated shows no level and
@@ -50,40 +50,20 @@ export function initFill(ctx) {
   }
 
   function renderLast(r) {
+    // the operator view hides the Last fill report card (the fill is in the sensor data file); technicians see it
+    if (!(ctx.verbose || (ctx.maint && ctx.maint.active))) r = null;
     $('cLast').hidden = !r;
-    if (!r) { shown = null; file = null; return; }
+    if (!r) return;
     $('frLine').textContent = fillLineDisplay(r.line);
     $('frFigs').textContent = fillFigs(r);
     $('frCode').textContent = r.code;
     $('aFrWa').href = waUrl(r);
-    if (shown !== r.code) {                           // a new report (another sensor can have the same serial): encrypt its file now, so the Share tap needs no waiting
-      shown = r.code;
-      file = null;
-      $('bFrFile').disabled = true;
-      msg('frFileMsg', '', '');
-      $('frFileHint').textContent = STR.frFileMaking;
-      const site = ctx.app.status && ctx.app.status.site_id;
-      makeReportFile([r], { mac: ctx.sensor ? ctx.sensor.mac : (ctx.app.status && ctx.app.status.mac) || '', siteId: site || '' }).then((f) => {
-        if (shown !== r.code) return;
-        file = f;
-        $('bFrFile').disabled = false;
-        $('frFileHint').textContent = STR.frFileHint + (f.isTestKey ? ' ' + STR.frFileTest : '');
-      }, () => {
-        if (shown === r.code) { $('frFileHint').textContent = ''; msg('frFileMsg', STR.frFileFail, 'bad'); }
-      });
-    }
-  }
-
-  async function shareFile() {
-    if (!file) return;
-    const how = await deliverFile(file);
-    if (how === 'shared') msg('frFileMsg', STR.frFileShared, 'ok');
-    else if (how === 'downloaded') msg('frFileMsg', STR.frFileSaved, 'ok');
   }
 
   flow.on('change', render);
   ctx.bus.on('status', renderIdle);
-  flow.on('report', () => { const c = $('cLast'); if (c.scrollIntoView) setTimeout(() => c.scrollIntoView({ block: 'start' }), 50); });
+  ctx.bus.on('maint', render);                       // logging in or out shows or hides what only technicians see (the "you moved" line, the Last fill report card) at once
+  flow.on('report', () => { const c = $('cLast'); if (c.hidden) return; if (c.scrollIntoView) setTimeout(() => c.scrollIntoView({ block: 'start' }), 50); });
   $('bFrStart').addEventListener('click', () => flow.pressStart());
   $('bFrSkip').addEventListener('click', () => flow.continueWithoutLocation());
   $('bFrSkip2').addEventListener('click', () => flow.continueWithoutLocation());
@@ -97,8 +77,6 @@ export function initFill(ctx) {
     if (r.ok) $('frL').value = '';
   });
   $('bFrCopy').addEventListener('click', () => { const r = flow.view.lastReport; if (r) copyTxt(fillShareText(r), $('bFrCopy'), 'frCopyMsg', $('frCode')); });
-  $('bFrFile').addEventListener('click', shareFile);
-  busy($('bFrFile'), false);
 
   return { enter: render, leave() {}, tick };
 }

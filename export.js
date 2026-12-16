@@ -16,6 +16,23 @@ export async function makeReportFile(reports, { mac = '', siteId = '', config = 
   return { name, bytes: utf8(text), text, mime: REPORT_MIME, csv, container, isTestKey: !!config.itKeyIsTest };
 }
 
+// The name of a file the operator downloads from Home: MRM-<kind>-<MAC>-<YYYYMMDD-HHMM>.txt, the phone's local time (tzMin: minutes EAST of UTC).
+// kind: DATA (Download sensor data, DATAFILE.md) or FILL (Download fuel fill report).
+export const FILE_MIME = 'text/plain';             // what both files are shared and saved as (armored text: Chrome's share sheet takes it)
+const p2 = (n) => String(n).padStart(2, '0');
+export function mrmFileName(kind, mac, nowMs, tzMin) {
+  const d = new Date(nowMs + tzMin * 60000);
+  return 'MRM-' + kind + '-' + String(mac || 'sensor').toUpperCase() + '-' + d.getUTCFullYear() + p2(d.getUTCMonth() + 1) + p2(d.getUTCDate()) + '-' + p2(d.getUTCHours()) + p2(d.getUTCMinutes()) + '.txt';
+}
+
+// "Download fuel fill report": ONE signed report in the report file of ENCRYPTED_FILE.md, byte for byte what makeReportFile makes (the CSV of
+// PROTOCOL.md 6.3, the MRMR container, the MRM FUEL REPORT armour), only named MRM-FILL-<MAC>-<YYYYMMDD-HHMM>.txt and typed text/plain.
+// Returns {name, bytes, text, mime, csv, isTestKey}.
+export async function makeFillFile(report, { mac = '', siteId = '', config = CONFIG, nowMs = Date.now(), tzMin = -new Date().getTimezoneOffset(), crypto } = {}) {
+  const f = await makeReportFile([report], { mac, siteId, config, nowMs, tzOffsetMin: -tzMin, crypto });
+  return { name: mrmFileName('FILL', mac, nowMs, tzMin), bytes: f.bytes, text: f.text, mime: FILE_MIME, csv: f.csv, isTestKey: f.isTestKey };
+}
+
 // A normal download through a temporary link.
 export function downloadBlob(blob, name) {
   const url = URL.createObjectURL(blob);

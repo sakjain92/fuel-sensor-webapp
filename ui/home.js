@@ -6,6 +6,10 @@ import {
 } from '../core.js';
 import { $, rows } from './dom.js';
 
+// Device details rows shown only to technicians (?verbose=1 or Maintenance unlocked)
+// (the operator view shows no fuel level in mm and no tank size: d_tank and d_lpmm are technician rows)
+const TECH_ROWS = new Set(['d_temp', 'd_tilt', 'd_uptime', 'd_pwr', 'd_tank', 'd_lpmm', 'd_health']);
+
 export function initHome(ctx) {
   const { app, client } = ctx;
   let rawTableCap = null;
@@ -31,14 +35,19 @@ export function initHome(ctx) {
     if (lastWhole < capacity) add(fmtLitres(capacity), String(RAW_ADC_MAX));
   }
 
+  // Technicians (?verbose=1 in the address, or Maintenance unlocked) see everything as before. The operator view has no status line or note,
+  // no "Updated ... ago", no recalibration box, no tilt, no filled / drained totals, a short Bluetooth line and fewer Device details rows. The technician
+  // buttons show to technicians too (their pages are open then). Logging in or out re-renders Home (bus 'maint').
+  const tech = () => !!ctx.verbose || !!ctx.maint.active;
+
   function renderBt() {
-    $('btLine').textContent = STR.bt_label + ': ' + (app.lost ? STR.bt_off : linkSummary(app.link));
+    $('btLine').textContent = STR.bt_label + ': ' + (app.lost ? STR.bt_off : linkSummary(app.link, { short: !tech() }));
   }
 
   // "Recalibration recommended" (fw 4.0.1 and later: status.warn): why, and that the level keeps working. Nothing on an older firmware (no `warn`).
   let warnKey = '';
   function renderWarn(st) {
-    const w = warnView(st);
+    const w = tech() ? warnView(st) : null;
     $('warnBox').hidden = !w;
     const key = w ? w.title + '|' + w.reasons.join('|') : '';
     if (key === warnKey) return;
@@ -55,20 +64,24 @@ export function initHome(ctx) {
     $('conn0').hidden = !!st;
     $('rd').hidden = !st;
     $('bMaint').textContent = ctx.maint.active ? STR.maintOpen : STR.maint;
-    $('bLogs').hidden = ctx.variant !== 'debug';
-    $('bFlog').hidden = !hasCap(client.hello, 'flog');
-    $('bViz').hidden = !(ctx.variant === 'debug' && hasCap(client.hello, 'raw'));
+    $('bRegs').hidden = !tech();
+    $('bLogs').hidden = !(tech() && ctx.variant === 'debug');
+    $('bFlog').hidden = !(tech() && hasCap(client.hello, 'flog'));
+    $('bViz').hidden = !(tech() && ctx.variant === 'debug' && hasCap(client.hello, 'raw'));
     renderBt();
     if (!st) return;
     $('rd').className = app.lost ? 'stale' : '';
     const v = statusView(st.status, st.source), p = fillPctOf(st);
     const some = hasLevel(st);                                    // source "none": there is NO level, and the 0 it carries is never shown as one
     $('stat').className = 'stat s-' + v.cls;
+    $('stat').hidden = !tech();
     $('statT').textContent = v.text;
     $('note').textContent = v.note;
-    $('note').hidden = !v.note;
+    $('note').hidden = !v.note || !tech();
+    $('upd').hidden = !tech();
     $('lit').textContent = some ? fmtLitres(litresOf(st)) : STR.noValue;
     $('mm').textContent = some ? fmtMm(levelOf(st)) : STR.noValue;
+    $('mmRow').hidden = !tech();                                // the operator view shows litres, never the level in mm
     $('barI').style.width = (some ? clampPct(p) : 0) + '%';
     if (some) $('bar').setAttribute('aria-valuenow', String(Math.round(p))); else $('bar').removeAttribute('aria-valuenow');
     $('pct').textContent = some ? fmtPct(p) + ' %' : STR.noValue;
@@ -76,14 +89,14 @@ export function initHome(ctx) {
     $('rawLit').textContent = some ? t('rawAdc', { v: fmtNum(rawAdcOf(st), 0), m: String(RAW_ADC_MAX) }) : STR.rawAdcNone;
     renderRawTable(capacityOf(st));
     renderWarn(st);
-    const tv = tiltView(st);
+    const tv = tech() ? tiltView(st) : null;
     $('tilt').hidden = !tv;
     if (tv) {
       $('tiltV').textContent = tv.main;
       $('tiltS').textContent = tv.sides;
       $('tiltS').hidden = !tv.sides;
     }
-    const fv = fuelView(st);
+    const fv = tech() ? fuelView(st) : null;
     $('tot').hidden = !fv;
     if (fv) {
       $('totF').textContent = fv.filled + ' L';
@@ -95,7 +108,7 @@ export function initHome(ctx) {
       $('totNow').textContent = fv.now;
       $('totNow').hidden = !fv.now;
     }
-    const tk = st.tank || {}, flags = healthFlags(st.health, st.radar);
+    const tk = st.tank || {}, flags = healthFlags(st.health, st.radar), vb = tech();
     rows($('dl'), [
       ['d_mac', st.mac],
       ['d_fw', st.fw],
@@ -109,7 +122,7 @@ export function initHome(ctx) {
       ['d_tank', st.tank ? tankText(tk) : ''],
       ['d_lpmm', fmtLpmm(lpmmOf(st))],
       ['d_health', flags.length ? flags.join('; ') : STR.hf_ok],
-    ]);
+    ].filter(([k]) => vb || !TECH_ROWS.has(k)));
     tick();
   }
 
