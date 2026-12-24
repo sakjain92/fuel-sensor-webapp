@@ -79,6 +79,13 @@ export function initHome(ctx) {
     $('note').textContent = v.note;
     $('note').hidden = !v.note || !tech();
     $('upd').hidden = !tech();
+    // fw 5.0.1 and later, for everybody (English and Hindi): no level (the output is open, the generator does not run) | time to fill
+    const newer = hasCap(client.hello, 'install83');
+    const call = !newer ? '' : !some ? (st.install === 'running' ? STR.instRuns : STR.noLevel) : st.fill_now ? STR.fillNow : '';
+    $('lvCall').textContent = call;
+    $('lvCall').className = 'msg ' + (some ? 'warn' : 'bad');
+    $('lvCall').hidden = !call;
+    $('bInstGo').hidden = !(newer && ctx.inst.running);
     $('lit').textContent = some ? fmtLitres(litresOf(st)) : STR.noValue;
     $('mm').textContent = some ? fmtMm(levelOf(st)) : STR.noValue;
     $('mmRow').hidden = !tech();                                // the operator view shows litres, never the level in mm
@@ -107,6 +114,8 @@ export function initHome(ctx) {
       $('totDn').textContent = fv.drains;
       $('totNow').textContent = fv.now;
       $('totNow').hidden = !fv.now;
+      $('totBelow').textContent = fv.below;                        // fw 4.0.11; '' on older firmware
+      $('totBelow').hidden = !fv.below;
     }
     const tk = st.tank || {}, flags = healthFlags(st.health, st.radar), vb = tech();
     rows($('dl'), [

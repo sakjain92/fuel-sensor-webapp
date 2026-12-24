@@ -13,7 +13,7 @@ import { loadFillLog } from './fill.js';
 import { DisconnectedError } from './ble.js';
 import { mrmFileName } from './export.js';
 
-export const APP_VERSION = '2.2.0';                     // = package.json (a test keeps the two equal)
+export const APP_VERSION = '2.4.0';                     // = package.json (a test keeps the two equal)
 export const MANIFEST_FORMAT = 'mrm-sensor-data';
 export const MANIFEST_VERSION = 1;
 // What navigator.share() takes: Chromium refuses a shared file that is too big with NotAllowedError although canShare() says yes (its limit is

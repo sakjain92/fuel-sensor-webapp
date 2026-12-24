@@ -13,6 +13,9 @@ export const IDLE_MS = 15 * 60 * 1000;
 const tempcalOf = (r) => ({ calibrated: r.calibrated === true, room_c: r.room_c, temp_c: r.temp_c, source: r.source, accel: r.accel, esp32: r.esp32 });
 const modbusOf = (r) => ({ slave_id: r.slave_id, baud: r.baud, parity: r.parity, stop_bits: r.stop_bits, data_bits: r.data_bits, state: r.state });
 
+// maint_level with a dipstick value: firmware 4.0.9 and later answers after its installation (up to ~14 s in the worst case: its own waits).
+export const LEVEL_SET_TIMEOUT_MS = 20000;
+
 export class Maintenance extends Emitter {
   constructor({ client, clock = realClock, tzOffsetMin = () => new Date().getTimezoneOffset() }) {
     super();
@@ -221,13 +224,16 @@ export class Maintenance extends Emitter {
   // ---- fuel level calibration (`maint_level`, calibration grant; fw 4.0.1 and later, hello.caps `levelcal`). The installer's dipstick reading
   // becomes the level the sensor shows. Both calls answer {ok, level} with the sensor's `level` {calibrated, valid, level_mm (null while no level is
   // shown), and once calibrated entered_mm, floor_off_mm, warn}; a refusal changes nothing on the sensor and answers {ok: false, text}, where `text`
-  // is the sensor's own sentence (no_reading, moving, height, store, bad_input) or an own one when it sent none.
+  // is the sensor's own sentence (no_reading, moving, height, store, bad_input; 4.0.9 and later also interrupted, no_radar_calibration,
+  // too_little_fuel, echoes_not_found, too_much_fuel, fuel_moving, dipstick_mismatch) or an own one when it sent none.
+  // Firmware 4.0.9 and later measures the installation before it answers (about a second, at most a few): the set call waits up to
+  // LEVEL_SET_TIMEOUT_MS (older firmware answers at once, so nothing changes for it).
   _takeLevel(lv) {
     if (lv && typeof lv === 'object') { this.level = lv; this.levelAt = this.clock.now(); }
   }
-  async _level(fields) {
+  async _level(fields, opts) {
     const r = await this._act(async () => {
-      const rep = await this._call('maint_level', fields);
+      const rep = await this._call('maint_level', fields, opts);
       this._takeLevel(rep.level);
       return { level: this.level };
     });
@@ -238,7 +244,7 @@ export class Maintenance extends Emitter {
   // mm: the dipstick reading, 0 to 400 (hundredths kept). The confirmation ("Set the fuel level to 87.5 mm?") is the screen's job, before this call.
   async levelSet(mm) {
     if (!fin(mm) || mm < LEVEL_CAL_MIN_MM || mm > LEVEL_CAL_MAX_MM) return { ok: false, err: 'input' };
-    return this._level({ mm: Math.round(mm * 100) / 100 });
+    return this._level({ mm: Math.round(mm * 100) / 100 }, { timeoutMs: LEVEL_SET_TIMEOUT_MS });
   }
 
   // typed: what the operator typed into the confirmation box (it must read RESET)

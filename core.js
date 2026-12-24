@@ -37,12 +37,16 @@ export const STRINGS = {
     stn_safe_mode: 'Sensor fault. No level is shown.',
     noteNotCal: 'An installer with a calibration approval must do the fuel level calibration on the Maintenance page.',
     noValue: '–',
+    noLevel: 'NO FUEL LEVEL · डीज़ल का लेवल नहीं मिल रहा',
+    instGo: 'Go on with the installation · इंस्टॉलेशन आगे बढ़ाएँ',
+    fillNow: 'Fill fuel now · अभी डीज़ल भरें',
+    instRuns: 'NO FUEL LEVEL: an installation is running · इंस्टॉलेशन चल रहा है',
     rawAdcNone: 'Raw ADC Value: –',
     warnTitle: 'Recalibration recommended',
     warn_1: 'The level after a power-on did not match the saved level well.',
     warn_2: 'The level after an unreadable stretch did not match the level before it well.',
     warn_4: 'The level went outside the tank.',
-    warn_8: 'There was no reading for 2 minutes.',
+    warn_8: 'There was no reading for some minutes.',
     warnHint: 'The level keeps working. This notice goes away only with a new fuel level calibration.',
     warnWho: 'An installer with a calibration approval does it on the Maintenance page.',
     details: 'Device details',
@@ -308,9 +312,12 @@ export const STRINGS = {
     lvCal: 'Calibrated. Level now: {v} mm',
     lvCalNoRead: 'Calibrated. No reading now.',
     lvReading: 'Reading the fuel level state…',
-    lvHint: 'Measure the fuel level with a dipstick while the fuel is steady (no filling or draining). Take three readings and enter their average here. The sensor shows this level from then on.',
+    lvHint: 'Measure the fuel level with a dipstick while the fuel is steady: no filling or draining, and the generator off. Take three readings and enter their average here. Keep the fuel steady until the sensor answers. The sensor shows this level from then on.',
     lvLabel: 'Fuel level measured with the dipstick (mm)',
     lvBtn: 'Calibrate',
+    lvInstHint: 'The sensor is calibrated with one can of fuel: the can is taken out of the tank and poured back. About 30 minutes. The generator stays off.',
+    lvInstNot: 'Installed with little fuel. The sensor finishes by itself at the next filling.',
+    lvInstBtn: 'Start the installation',
     lvIn_empty: 'enter the dipstick reading in mm',
     lvIn_num: 'enter a number',
     lvIn_range: 'enter 0 to 400 mm',
@@ -324,6 +331,14 @@ export const STRINGS = {
     lve_height: 'Mounting height out of range. Check the dipstick value and how the sensor is mounted.',
     lve_store: 'The sensor could not save this. Try again.',
     lve_bad_input: 'The fuel level must be between 0 and 400 mm.',
+    // firmware 4.0.9 and later (fuel level method 8.0): the sensor sends its own sentence with the numbers; these stand in when it sends none
+    lve_interrupted: 'The measurement was interrupted: the sensor needs 10 seconds of radar readings without a break. Keep the sensor powered, wait 10 seconds, then try again.',
+    lve_no_radar_calibration: 'The radar gave no calibration data to store. Switch the sensor off and on and try again. If it happens again, the sensor is faulty.',
+    lve_too_little_fuel: 'Too little fuel for the calibration. Add fuel and try again.',
+    lve_echoes_not_found: 'The sensor does not see the fuel surface and the tank floor clearly. Check that the sensor sits straight on the tank and nothing stands below it, then try again.',
+    lve_too_much_fuel: 'Too much fuel: the fuel surface is too close to the sensor. Try again when the level is lower.',
+    lve_fuel_moving: 'The fuel is not standing still. Stop filling or draining, wait until the fuel is calm, then try again.',
+    lve_dipstick_mismatch: 'The level the sensor sees does not fit the number entered. Read the dipstick again, check the number, then try again.',
 
     // Maintenance: resistive output calibration (a proof-of-concept page; production does it once over the USB-UART tool)
     emuTitle: 'Resistive Sensor Emulation',
@@ -449,6 +464,8 @@ export const STRINGS = {
     fw_e_older: 'This is older than the installed version {v}. Your approval does not allow going back.',
     fw_w_same: 'This is the version already installed.',
     fw_w_variant: 'This is a {p} build. The sensor now runs a {d} build.',
+    fw_w_gen_to: 'After this update the sensor shows NO fuel level and the generator does NOT run until the installation with one can of fuel is finished: 20 to 40 minutes at the tank. Update only when you stand at the tank with an empty can with marks at 5, 10 and 20 litres, a hose pump, a dipstick and at least 40 mm of fuel, and hold an approval for the calibration. · अपडेट के बाद इंस्टॉलेशन पूरा होने तक जनरेटर नहीं चलेगा।',
+    fw_w_gen_back: 'After this update the sensor shows NO fuel level and the generator does NOT run until the fuel level is calibrated again.',
     fw_w_demo: 'Demo mode: this is not a real firmware package. The simulated sensor accepts any file.',
     fw_w_older: 'This is older than the installed version {v}. Your approval allows going back.',
     fwInstall: 'Install {v}',
@@ -575,6 +592,7 @@ export const STRINGS = {
     frf_6: 'closed automatically',
     frf_7: 'moved more than 100 m from the start position',
     frf_8: 'fuel was already flowing when Start was pressed, so the sensor litres may include some of it',
+    frf_9: 'the fuel was below the measurable level at Start or during the fill',   // fw 4.0.11
     fre_busy: 'A fill report is already open.',
     fre_rate_limited: 'Too many fill reports. Wait 10 minutes.',
     fre_measuring: 'Still measuring. Wait until the level has settled.',
@@ -602,6 +620,11 @@ export const STRINGS = {
     totFilling: 'Filling now: +{v} L so far',
     totDraining: 'Fuel going out now: {v} L so far',
     totSlow: 'Slow fuel use being counted (engine running, or a leak)',
+    // fw 4.0.11 (status.fuel.below / below_n / below_last): the fuel was below the measurable level; what moved there is not in the totals
+    totBelowN: 'Below the measurable level: {n} times{last}. What moved there is not in these totals.',
+    totBelow1: 'Below the measurable level: 1 time{last}. What moved there is not in these totals.',
+    totBelowLast: ' (last {t})',
+    totBelowNow: 'The fuel is below the measurable level now: what moves there is not counted.',
 
     rstTitle: 'Reset to defaults',
     rstText: 'For a new installation: sets the tank size and capacity, the sensor type, the RS-485 (Modbus) settings, the fuel totals, the remembered level and the site ID and location back to the start.',
@@ -615,6 +638,7 @@ export const STRINGS = {
     rstL1: 'the tank size and capacity (back to the calibrated Eicher tank)',
     rstL2: 'the fuel totals: filled and drained go back to 0 (the old totals stay in the event log)',
     rstL3: 'the remembered fuel level',
+    rstL3Can: 'the installation with the can of fuel (the fuel level calibration)',
     rstL4: 'the list of fill reports on the sensor and their count since the reset (report numbers keep counting up)',
     rstL5: 'the site ID and the site location',
     rstL6: 'the sensor type (back to 10-200 ohm, Electronic Sensor)',
@@ -622,11 +646,14 @@ export const STRINGS = {
     rstType: 'Type RESET to confirm',
     rstTypeLbl: 'Confirmation',
     rstAfter: 'The sensor restarts about 2 s after “Reset now”. The next start-up measures the level from scratch and takes up to about 2 min to settle.',
+    rstAfterCan: 'The sensor restarts about 2 s after “Reset now”. Then it shows NO fuel level and the generator does NOT run until the installation with one can of fuel is done again.',
     rstYes: 'Reset now',
     rstFail: 'Not reset: {e}',
     w_resetting: 'Resetting to defaults…',
     w_resetDone: 'Reset to defaults done',
     w_resetSub: 'The tank size and capacity, the fuel totals, the site ID, the site location, the sensor type and the RS-485 (Modbus) settings are back at the start. The level settles within about 2 min.',
+    w_resetSubCan: 'The tank size and capacity, the fuel totals, the site ID, the site location, the sensor type and the RS-485 (Modbus) settings are back at the start. There is no fuel level and the generator does not run until the installation is done again (Maintenance, Fuel level calibration).',
+    w_updInstall: 'The sensor shows no fuel level now and the generator does not run. Do the installation: Maintenance, Fuel level calibration.',
     rsTitle: 'Restart sensor',
     rsText: 'The level is saved first. The sensor is back in about 30 s.',
     rsBtn: 'Restart sensor',
@@ -1188,6 +1215,22 @@ export function siteLocText(st) {
   if (st && fin(st.site_lat) && fin(st.site_lon)) return st.site_lat.toFixed(6) + ', ' + st.site_lon.toFixed(6);
   return STR.notSet;
 }
+// fw 4.0.11: the stays below the measurable level (status.fuel.below_n, below_last = UTC seconds of the newest one's start, 0 / absent:
+// the sensor clock was not set; below = below it now). '' when the firmware sends none (older firmware) or there was none.
+export function belowText(f, tzOffsetMin = new Date().getTimezoneOffset()) {
+  if (!f) return '';
+  const lines = [];
+  if (f.below === true) lines.push(STR.totBelowNow);
+  if (fin(f.below_n) && f.below_n > 0) {
+    let last = '';
+    if (fin(f.below_last) && f.below_last > 0) {
+      const d = new Date((f.below_last - tzOffsetMin * 60) * 1000);
+      last = t('totBelowLast', { t: d.getUTCDate() + ' ' + STR.months[d.getUTCMonth()] + ' ' + pad2(d.getUTCHours()) + ':' + pad2(d.getUTCMinutes()) });
+    }
+    lines.push(f.below_n === 1 ? t('totBelow1', { last }) : t('totBelowN', { n: fmtNum(f.below_n, 0), last }));
+  }
+  return lines.join(' ');
+}
 // Fuel totals for the home page (status.fuel): null when the device sends none.
 export function fuelView(st) {
   const f = st && st.fuel;
@@ -1198,7 +1241,7 @@ export function fuelView(st) {
   else if (f.active === 'drain' && fin(f.pending_l)) now = t('totDraining', { v: fmtLitres(Math.abs(f.pending_l)) });
   else if (f.active === 'slow_drain') now = STR.totSlow;
   return { filled: fmtLitres(f.filled_l), drained: fmtLitres(f.drained_l), fills: n('totFill1', 'totFills', f.fills),
-    drains: n('totDrain1', 'totDrains', f.drains), now };
+    drains: n('totDrain1', 'totDrains', f.drains), now, below: belowText(f) };
 }
 
 // ---------------------------------------------------------------- Bluetooth line
@@ -1447,8 +1490,10 @@ export function levelConfirmText(entered, current) {
   const d = fmtSigned1(entered - current);
   return q + ' ' + (d === '0.0' ? t('lvConfirmSame', { c: fmtMm(current) }) : t('lvConfirmDiff', { c: fmtMm(current), d }));
 }
-// The sensor's own sentence for a refused entry is customer-ready (firmware core/levelcal.cpp); an own sentence stands in when it sent none.
-const LEVEL_ERR_CODES = ['no_reading', 'moving', 'height', 'store', 'bad_input'];
+// The sensor's own sentence for a refused entry is customer-ready (firmware core/levelcal.cpp; 4.0.9 and later core/level8.cpp, with
+// the numbers in it); an own sentence stands in when it sent none. 4.0.1-4.0.8 send the first five codes, 4.0.9 and later the others too.
+export const LEVEL_ERR_CODES = ['no_reading', 'moving', 'height', 'store', 'bad_input',
+  'interrupted', 'no_radar_calibration', 'too_little_fuel', 'echoes_not_found', 'too_much_fuel', 'fuel_moving', 'dipstick_mismatch'];
 export function levelErrText(e) {
   if (e && e.name === 'ProtocolError' && LEVEL_ERR_CODES.includes(e.code)) return e.msg && e.msg !== e.code ? e.msg : STR['lve_' + e.code];
   return errText(e);
@@ -1611,7 +1656,7 @@ export function parseLitres(s) {
   return v >= 0 && v <= 100000 ? { ok: true, v } : { ok: false };
 }
 // Bit 2 is unused in 2.0; bits 9 to 15 are not defined yet and are ignored (PROTOCOL.md 6.2).
-const FLAG_BITS = [0, 1, 3, 4, 5, 6, 7, 8];
+const FLAG_BITS = [0, 1, 3, 4, 5, 6, 7, 8, 9];
 export function fillFlagNames(flags) {
   const out = [];
   for (const i of FLAG_BITS) if ((flags >>> i) & 1) out.push(STR['frf_' + i]);
@@ -1660,7 +1705,9 @@ export function resetTexts(hello) {
     text: modbus ? STR.rstText : STR.rstTextBase,
     keep: tempcal ? STR.rstKeep : STR.rstKeepBase,
     modbus,
-    sub: modbus ? STR.w_resetSub : STR.w_resetSubBase,
+    sub: hasCap(hello, 'install83') ? STR.w_resetSubCan : modbus ? STR.w_resetSub : STR.w_resetSubBase,
+    level: hasCap(hello, 'install83') ? STR.rstL3Can : STR.rstL3,
+    after: hasCap(hello, 'install83') ? STR.rstAfterCan : STR.rstAfter,
   };
 }
 

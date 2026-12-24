@@ -14,7 +14,9 @@ import { parseRefValue } from './recorder.js';
 // ---------------------------------------------------------------- layout constants (FIELDLOG.md 2-5)
 export const CELL = 32, CELLS = 128, PAGE_CELLS = 42;
 export const FORMAT_VERSION = 1;
-export const SNAP_CELLS = 23, SNAP_POINTS = 169, SNAP_START_MM = -20.018192, SNAP_STEP_MM = 2.502274;
+// Cells of a snapshot -> its radar points: 169 up to firmware 4.0.11, 297 from 5.0.1 on. The file of an updated sensor can hold both.
+export const SNAP_SHAPES = Object.freeze({ 23: 169, 39: 297 });
+export const SNAP_START_MM = -20.018192, SNAP_STEP_MM = 2.502274;
 export const T_MINUTE = 1, T_EVENT = 2, T_SNAPSHOT = 3;
 export const EV = Object.freeze({ BOOT: 1, LOG_ON: 2, FIRST_CONFIRM: 3, STEP: 4, STATE: 5, WIRE: 6, EVLOG: 7, SYNC: 8, NOTE: 9 });
 const EV_NAMES = Object.freeze({ 1: 'boot', 2: 'log_on', 3: 'first_confirm', 4: 'step', 5: 'state', 6: 'wire', 7: 'evlog', 8: 'sync', 9: 'note' });
@@ -101,15 +103,15 @@ function parseEvent(c) {
   return e;
 }
 
-// A snapshot: the first cell and the 22 cells of echo that follow. ok = the CRC-32 of the 704 data bytes holds.
+// A snapshot: the first cell and the 22 or 38 cells of echo that follow. ok = the CRC-32 of those data bytes holds.
 function parseSnapshot(cells) {
   const c = cells[0], v = view(c);
-  const data = new Uint8Array(22 * CELL);
-  for (let i = 0; i < 22; i++) data.set(cells[1 + i], i * CELL);
+  const n = cells.length - 1, data = new Uint8Array(n * CELL);
+  for (let i = 0; i < n; i++) data.set(cells[1 + i], i * CELL);
   const ok = crc32(data) === v.getUint32(16, true);
   const s = { ok, level: v.getUint16(10, true) === 0xffff ? null : v.getUint16(10, true) / 100, frames: c[12], reason: c[13], temp: v.getInt8(14), bits: c[15], sEnv: fin(v.getFloat32(20, true)), bEnv: fin(v.getFloat32(24, true)), seq16: v.getUint16(28, true), iq: null };
   if (ok) {
-    const dv = view(data), iq = new Int16Array(2 * SNAP_POINTS);
+    const dv = view(data), iq = new Int16Array(2 * SNAP_SHAPES[cells.length]);
     for (let i = 0; i < iq.length; i++) iq[i] = dv.getInt16(2 * i, true);
     s.iq = iq;
   }
@@ -171,7 +173,7 @@ export function decodeLog(pages, { logId = null } = {}) {
       if (h.ver !== 1 || ![T_MINUTE, T_EVENT, T_SNAPSHOT].includes(h.type)) { rec.kind = 'other'; rec.type = h.type; stats.unknown++; }
       else if (h.type === T_MINUTE) { rec.kind = 'minute'; Object.assign(rec, parseMinute(cell)); stats.minutes++; }
       else if (h.type === T_EVENT) { rec.kind = 'event'; Object.assign(rec, parseEvent(cell)); stats.events++; }
-      else if (h.ncells !== SNAP_CELLS) { rec.kind = 'snapshot'; rec.ok = false; rec.iq = null; stats.snapshots++; stats.badSnapshots++; }
+      else if (!SNAP_SHAPES[h.ncells]) { rec.kind = 'snapshot'; rec.ok = false; rec.iq = null; stats.snapshots++; stats.badSnapshots++; }
       else { rec.kind = 'snapshot'; Object.assign(rec, parseSnapshot(parts)); stats.snapshots++; if (!rec.ok) stats.badSnapshots++; }
       records.push(rec);
       c += h.ncells;

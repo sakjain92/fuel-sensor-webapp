@@ -54,6 +54,8 @@
   <div id="conn0" class="wait0" data-t="cn_starting"></div>
   <div id="rd" hidden>
     <div id="stat" class="stat" role="status"><i></i><span id="statT"></span></div>
+    <p id="lvCall" class="msg" role="alert" hidden></p>
+    <button id="bInstGo" class="btn pri big" type="button" data-go="inst" data-t="instGo" hidden></button>
     <div class="readout">
       <div class="lit"><span id="lit"></span><small data-t="unitL"></small></div>
       <div id="mmRow" class="mm"><span id="mm"></span> <span data-t="unitMm"></span></div>
@@ -74,6 +76,7 @@
       <div class="tt"><span data-t="totFilled"></span><b id="totF"></b><small id="totFn"></small></div>
       <div class="tt"><span data-t="totDrained"></span><b id="totD"></b><small id="totDn"></small></div>
       <p id="totNow" class="totnow" hidden></p>
+      <p id="totBelow" class="totnow" hidden></p>
     </div>
   </div>
 
@@ -366,6 +369,12 @@
       <ul id="lvWarnL" class="rstl"></ul>
       <span id="lvWarnH"></span>
     </div>
+    <div id="lvInst" hidden>
+      <p class="hint" data-t="lvInstHint"></p>
+      <p id="lvInstNot" class="msg warn" data-t="lvInstNot" hidden></p>
+      <button id="bInst" class="btn pri" type="button" data-t="lvInstBtn"></button>
+    </div>
+    <div id="lvDip">
     <p class="hint" data-t="lvHint"></p>
     <label for="lvIn" class="big2" data-t="lvLabel"></label>
     <input id="lvIn" inputmode="decimal" autocomplete="off" enterkeyhint="done">
@@ -374,6 +383,7 @@
     <div id="lvConf" class="confirm" hidden>
       <p id="lvConfQ"></p>
       <div class="row2"><button id="bLvYes" class="btn pri" type="button" data-t="lvYes"></button><button id="bLvNo" class="btn" type="button" data-t="cancel"></button></div>
+    </div>
     </div>
     <p id="lvMsg" class="msg" hidden></p>
   </div>
@@ -403,8 +413,8 @@
     <button id="bRst" class="btn" type="button" data-t="rstBtn"></button>
     <div id="rstConf" class="confirm" hidden>
       <p data-t="rstQ"></p>
-      <ul class="rstl"><li data-t="rstL1"></li><li data-t="rstL2"></li><li data-t="rstL3"></li><li data-t="rstL4"></li><li data-t="rstL5"></li><li data-t="rstL6"></li><li id="rstL7Li" data-t="rstL7"></li></ul>
-      <p class="hint" data-t="rstAfter"></p>
+      <ul class="rstl"><li data-t="rstL1"></li><li data-t="rstL2"></li><li id="rstLevelT" data-t="rstL3"></li><li data-t="rstL4"></li><li data-t="rstL5"></li><li data-t="rstL6"></li><li id="rstL7Li" data-t="rstL7"></li></ul>
+      <p id="rstAfterT" class="hint"></p>
       <label for="rstIn" class="big2" data-t="rstType"></label>
       <input id="rstIn" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="done">
       <div class="row2"><button id="bRstYes" class="btn" type="button" data-t="rstYes" disabled></button><button id="bRstNo" class="btn" type="button" data-t="cancel"></button></div>
@@ -498,6 +508,20 @@
     <p id="fwResText"></p>
     <button id="bFwAgain" class="btn pri big mt" type="button" data-t="fwChoose"></button>
     <button id="bFwHome" class="btn mt" type="button" data-go="" data-t="backHome"></button>
+  </div>
+</section>
+
+<section id="pInst" hidden>
+  <div class="row2"><button id="bInstBack" class="lnk" type="button" data-t="back"></button><button id="bInLang" class="btn" type="button" lang="hi"></button></div>
+  <h1 id="inTitle"></h1>
+  <p id="inLost" class="msg bad" role="alert" hidden></p>
+  <div id="inBody" class="card"></div>
+  <div id="inStop" class="card" hidden>
+    <button id="bInStop" class="btn" type="button"></button>
+    <div id="inStopQ" hidden>
+      <p id="inStopT" class="msg warn"></p>
+      <div class="row2"><button id="bInStopY" class="btn" type="button"></button><button id="bInStopN" class="btn pri" type="button"></button></div>
+    </div>
   </div>
 </section>
 

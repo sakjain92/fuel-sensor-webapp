@@ -48,6 +48,8 @@ export function initMaint(ctx) {
     const rt = resetTexts(ctx.client.hello);                                  // (what this sensor has: older firmware gets its own words)
     $('rstTextP').textContent = rt.text;
     $('rstKeepP').textContent = rt.keep;
+    $('rstLevelT').textContent = rt.level;
+    $('rstAfterT').textContent = rt.after;
     $('rstL7Li').hidden = !rt.modbus;
     $('cLvl').hidden = !levelCardOn();
     if (!$('cLvl').hidden) renderLevel();
@@ -86,9 +88,15 @@ export function initMaint(ctx) {
   // ---- fuel level calibration (fw 4.0.1 and later: hello.caps `levelcal` and a calibration approval): the installer's dipstick reading
   const levelCardOn = () => !!maint.grant.calibration && hasFeature(ctx.client.hello, 'levelcal');
   const levelView = () => levelCardView(maint.level, app.status, !!app.status && app.statusAt > maint.levelAt);
+  // fw 5.0.1 and later (hello.caps `install83`): the calibration is an installation with one can of fuel, on its own screen (ui/install.js)
+  const byCan = () => hasFeature(ctx.client.hello, 'install83');
   function renderLevel() {
     const v = levelView();
     $('lvNow').textContent = v.text;
+    const can = byCan();
+    $('lvInst').hidden = !can;
+    $('lvDip').hidden = can;
+    if (can) $('lvInstNot').hidden = !(maint.level && maint.level.calibrated && maint.level.finished === false);
     $('lvWarn').hidden = !v.warn;
     const key = v.warn ? v.reasons.join('|') + '#' + v.warn : '';
     if (key !== lvWarnKey) {
@@ -462,6 +470,7 @@ export function initMaint(ctx) {
   $('bRstYes').addEventListener('click', resetDefaults);
   confirmBox($('bRs'), $('rsConf'), $('bRsYes'), $('bRsNo'), restartDevice);
   $('lvIn').addEventListener('input', () => { $('lvMsg').hidden = true; if (lvPending !== null) lvClose(); lvInput(false); });   // (another value: the question is asked again)
+  $('bInst').addEventListener('click', () => ctx.nav.go('inst'));
   $('bLvCal').addEventListener('click', lvAsk);
   $('bLvYes').addEventListener('click', lvConfirm);
   $('bLvNo').addEventListener('click', lvClose);

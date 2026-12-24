@@ -29,8 +29,10 @@ import { LazyRecStore } from './recstore.js';
 import { FieldLog } from './fieldlog.js';
 import { LazyFlogStore } from './flogstore.js';
 import { initWait } from './ui/wait.js';
+import { Installation } from './install.js';
+import { initInstall } from './ui/install.js';
 
-const PAGES = ['pUnsupported', 'pConnect', 'pHome', 'pLogin', 'pMaint', 'pFw', 'pRes', 'pRegs', 'pLogs', 'pFlog', 'pViz', 'pWait'];
+const PAGES = ['pUnsupported', 'pConnect', 'pHome', 'pLogin', 'pMaint', 'pFw', 'pRes', 'pInst', 'pRegs', 'pLogs', 'pFlog', 'pViz', 'pWait'];
 
 async function main() {
   applyStrings();
@@ -76,6 +78,9 @@ async function main() {
   const geo = browserGeo();
   const fill = new FillFlow({ client, geo, storage: makeStorage(), clock, mac: q.sensor ? q.sensor.mac : '', tech: () => !!q.verbose || !!maint.active });
   const link = new LinkControl({ client, clock });
+  const storage = makeStorage();
+  // the installation with one can of fuel (firmware 5.0.1 and later); its number outlives a closed page (the demo sensor does not)
+  const inst = new Installation({ client, storage: q.demo ? storage : makeStorage(globalThis, 'localStorage'), clock });
   const feed = new RawFeed({ client });                          // the raw radar stream, shared by the live plot and the recorder
   const flog = new FieldLog({ client, store: new LazyFlogStore(), clock, app: { build: BUILD } });         // (the phone's database is only created when the field log is used)
   const recorder = new Recorder({ client, feed, store: new LazyRecStore(), clock, app: { build: BUILD, host: location.host, ua: navigator.userAgent, tzOffsetMin: new Date().getTimezoneOffset() } });
@@ -99,6 +104,8 @@ async function main() {
       if ((maint.active && maint.grant.firmware) || screens.pFw.holdsResult) showPage('pFw'); else nav.go('maint');
     } else if (h === 'res') {
       if (maint.active && maint.grant.settings && hasCap(client.hello, 'rescal')) showPage('pRes'); else nav.go('maint');
+    } else if (h === 'inst') {
+      if (screens.pInst.open) showPage('pInst'); else nav.go('maint');
     } else if (h === 'regs' && tech()) showPage('pRegs');
     else if (h === 'logs' && tech() && ctx.variant === 'debug') showPage('pLogs');
     else if (h === 'flog' && tech() && hasCap(client.hello, 'flog')) showPage('pFlog');          // (any build: the sensor says it keeps a field log)
@@ -117,6 +124,9 @@ async function main() {
     fill.start();                                  // the first fill_state reply brings the newest report (`last`) for the card
     link.refresh();
     recorder.resume().catch(() => {});                   // a recording that waited for the link goes on
+    // an installation of this phone goes on after a lost connection, a reload of the page or a power cut of the sensor (then it says so)
+    if (!hasCap(client.hello, 'install83')) inst.leave();
+    else if (await inst.resume(client.hello.mac) && location.hash !== '#inst') { bus.emit('connected'); nav.go('inst'); return; }
     bus.emit('connected');
     route();
   }
@@ -168,7 +178,7 @@ async function main() {
 
   // ---- the context the screens use
   const ctx = {
-    $, client, app, bus, clock, maint, fill, link, geo, nav, recorder, feed, flog, mode: q.demo ? 'demo' : 'ble', sensor: q.sensor, verbose: q.verbose,
+    $, client, app, bus, clock, maint, fill, link, geo, nav, recorder, feed, flog, inst, storage, mode: q.demo ? 'demo' : 'ble', sensor: q.sensor, verbose: q.verbose,
     // the capacitive sensor's Bluetooth broadcast (capble.js)
     adv: { supported: !!navigator.bluetooth, canWatch: typeof BluetoothDevice === 'undefined' ? null : 'watchAdvertisements' in BluetoothDevice.prototype, choose: (o) => requestEscort(navigator.bluetooth, o), open: escortOpen, close: escortClose },
     demoCode: demoKit ? demoKit.loginCode : '', variant: '',
@@ -218,6 +228,7 @@ async function main() {
   screens.pMaint = initMaint(ctx);
   screens.pFw = initFw(ctx);
   screens.pRes = initRescal(ctx);
+  screens.pInst = initInstall(ctx);
   screens.pRegs = initRegs(ctx);
   screens.pLogs = initLogs(ctx);
   screens.pFlog = initFieldLog(ctx);
@@ -229,14 +240,18 @@ async function main() {
   for (const el of document.querySelectorAll('[data-go]')) el.addEventListener('click', () => nav.go(el.getAttribute('data-go')));
   $('bReconnect').addEventListener('click', reconnect);
   // While a recording waits for the link (the sensor is being power-cycled, or the phone slept) try to reconnect by itself, for as long as it takes.
+  // The same while an installation runs.
   let rcTimer = null;
+  const wanted = () => recorder.state === 'waiting' || (inst.running && app.lost);
   function syncAutoReconnect() {
-    if (recorder.state === 'waiting' && rcTimer === null) {
-      setTimeout(() => { if (recorder.state === 'waiting' && !client.connected && !app.reconnecting && !app.wait) reconnect(); }, 2500);
-      rcTimer = setInterval(() => { if (recorder.state === 'waiting' && !client.connected && !app.reconnecting && !app.wait) reconnect(); }, 6000);
-    } else if (recorder.state !== 'waiting' && rcTimer !== null) { clearInterval(rcTimer); rcTimer = null; }
+    if (wanted() && rcTimer === null) {
+      setTimeout(() => { if (wanted() && !client.connected && !app.reconnecting && !app.wait) reconnect(); }, 2500);
+      rcTimer = setInterval(() => { if (wanted() && !client.connected && !app.reconnecting && !app.wait) reconnect(); }, 6000);
+    } else if (!wanted() && rcTimer !== null) { clearInterval(rcTimer); rcTimer = null; }
   }
   recorder.on('change', syncAutoReconnect);
+  bus.on('lost', syncAutoReconnect);
+  bus.on('connected', syncAutoReconnect);
   if (!q.demo) window.addEventListener('beforeunload', (e) => { if (recorder.active) { e.preventDefault(); e.returnValue = ''; } });   // (a slip that would close a recording of hours asks first)
   window.addEventListener('hashchange', route);
   document.addEventListener('visibilitychange', () => { if (!document.hidden && app.lost && !app.reconnecting) reconnect(); });

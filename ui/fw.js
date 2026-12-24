@@ -4,6 +4,7 @@ import {
 } from '../core.js';
 import { OtaUploader, otaErrorText } from '../ota.js';
 import { CELLS_PER_DAY } from '../fieldlog.js';
+import { updateStopsGenerator } from '../install.js';
 import { $, msg, rows, setBar } from './dom.js';
 
 export function initFw(ctx) {
@@ -75,7 +76,8 @@ export function initFw(ctx) {
       const vars = { p: chipName(h.chipId), d: chipName(dev.chip), v: dev.fw };
       const vv = { p: h.variant, d: dev.variant };
       msg('fwErr', c.errs.map((e) => t('fw_e_' + e, vars)).join(' '), 'bad');
-      msg('fwWarn', c.warns.map((e) => t('fw_w_' + e, e === 'variant' ? vv : vars)).join(' '), 'warn');
+      const stops = c.ok && h.ok ? updateStopsGenerator(dev.fw, h.version) : '';       // to or from the installation with a can (5.0.1): not calibrated afterwards
+      msg('fwWarn', c.warns.map((e) => t('fw_w_' + e, e === 'variant' ? vv : vars)).concat(stops ? [STR['fw_w_gen_' + stops]] : []).join(' '), 'warn');
       if (c.ok) {
         pkg = { file: f, h, old: dev.fw };
         $('bFwGo').textContent = h.ok ? t('fwInstall', { v: h.version }) : STR.fwInstallAny;

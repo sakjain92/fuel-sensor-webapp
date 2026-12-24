@@ -7,6 +7,7 @@
 // It enforces what the real sensor enforces: 2048-byte lines, flat JSON, no backslash, the access rules of section 5,
 // pieces of at most MTU-3 bytes in both directions, one phone at a time, a login that ends with the connection.
 // It is NOT a copy of the firmware: levels, signatures and timings are simulated.
+import { FakeInstall } from './fake_install.js';
 import { realClock, utf8, utf8Decode, base64Decode, base64Encode } from './util.js';
 import { ConnectError, DisconnectedError, MAX_LINE } from './ble.js';
 import { RESCAL_NOM, RESCAL_PROBE_MAX, RESCAL_PROBE_MIN, rescalTol, verParse, LEVEL_CAL_MIN_MM, LEVEL_CAL_MAX_MM } from './core.js';
@@ -16,6 +17,7 @@ const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 export const DEMO_RESPONSE = 'DEM0'.repeat(26);               // 104 symbols
 const DEFAULT_GRANT = { settings: true, firmware: true, calibration: false, older: false, service: false, hours: 1 };
 const SLOT_BYTES = 1966080;
+const INSTALL_FW = verParse('5.0.1');                           // firmware 5.0.1: the installation with a can (`maint_install`, hello.caps `install83`), 297 radar points
 const LEVELCAL_FW = verParse('4.0.1');                          // firmware 4.0.1: the fuel level calibration (`maint_level`, hello.caps `levelcal`)
 // the sentences of a refused `maint_level` (firmware core/levelcal.cpp)
 const LEVEL_REFUSALS = {
@@ -23,6 +25,14 @@ const LEVEL_REFUSALS = {
   moving: 'The fuel level is changing. Wait until filling or draining has stopped, then try again.',
   height: 'Mounting height out of range. Check the dipstick value and how the sensor is mounted.',
   store: 'Could not save to the device memory. Try again.',
+  // firmware 4.0.9 (fuel level method 8.0, core/level8.cpp refusal_text): the sentences carry the numbers
+  interrupted: 'The measurement was interrupted: the sensor needs 10 seconds of radar readings without a break. Keep the sensor powered, wait 10 seconds, then start the dipstick calibration again.',
+  no_radar_calibration: 'The radar gave no calibration data to store. Switch the sensor off and on and try again. If it happens again, the sensor is faulty.',
+  too_little_fuel: 'Too little fuel: 40 mm entered, at least 55 mm are needed. Add fuel and try again.',
+  echoes_not_found: 'The sensor does not see the fuel surface and the tank floor clearly. Check that the sensor sits straight on the tank and nothing stands below it, then try again.',
+  too_much_fuel: 'Too much fuel: the fuel surface is 12 mm too close to the sensor. Try again when the level is at least 12 mm lower.',
+  fuel_moving: 'The fuel is not standing still: its surface moved 1.8 mm in 10 seconds. Stop filling or draining, wait until the fuel is calm, then try again.',
+  dipstick_mismatch: 'The sensor sees about 94 mm of fuel, but 80 mm were entered. Read the dipstick again, check the number, then try again.',
 };
 // the refusal of `fill_start` on a sensor with the level calibration that is not calibrated (firmware core/commands.cpp, fw 4.0.1)
 const NOT_CALIBRATED_FILL = 'The fuel level is not calibrated. A fill can be recorded after the fuel level calibration.';
@@ -82,7 +92,7 @@ function tempCalibrated(raw, cal) {
   return w ? (w.src === 'accel' ? cal.accel_off_c !== null : cal.die_off_c !== null) : cal.accel_off_c !== null || cal.die_off_c !== null;
 }
 const STATUS_REG = ['steady', 'moving', 'checking', 'holding', 'starting', 'no_radar', 'safe_mode', 'not_calibrated', 'no_reading'];   // register 40025
-const RAW_POINTS = 169, RAW_STEP_M = 0.002502274001017213;      // the raw frame of PROTOCOL.md 9
+const RAW_POINTS = 169, RAW_POINTS_83 = 297, RAW_STEP_M = 0.002502274001017213;      // the raw frame of PROTOCOL.md 9
 const fmt5 = (x) => String(Number(x.toPrecision(5)));          // C's %.5g, as the firmware prints a limit
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 // maint_time takes the phone's unix seconds from 2026-01-01 to 2099-12-31 (PROTOCOL.md 4.2); anything else is bad_input
@@ -157,6 +167,9 @@ export class FakeSensor {
     // is 4.0.1 or later, or when a test asks for it (levelcal: true). Off, the fake is an older firmware: it never mentions any of it. On and not calibrated
     // (calibrated: true in the options starts it calibrated), the sensor shows NO level: source `none`, level 0, status `not_calibrated`.
     this.levelcal = o.levelcal !== undefined ? !!o.levelcal : verParse(o.fw || '2.0.0') >= LEVELCAL_FW;
+    this.install83 = o.install83 !== undefined ? !!o.install83 : verParse(o.fw || '2.0.0') >= INSTALL_FW;
+    this.installPlan = o.installPlan || {};         // what the installation finds (fake_install.js)
+    this._inst = null;
     this.s = {
       fw: o.fw || '2.0.0',
       boots: 12, powerInterruptions: 9, changes: 2,
@@ -398,6 +411,7 @@ export class FakeSensor {
   // The status word while the sensor shows NO level (source `none`), else null: not calibrated (firmware 4.0.1), or a test's hooks.noLevel.
   _noLevelWord() {
     if (this.hooks.noLevel) return this.hooks.noLevel;
+    if (this.install83 && this.inst.running) return 'not_calibrated';
     return this.levelcal && !this.s.calibrated ? 'not_calibrated' : null;
   }
   _word() { return this._noLevelWord() || this._statusWord(); }
@@ -406,7 +420,7 @@ export class FakeSensor {
     const s = this.s, valid = this._noLevelWord() === null;
     this._rangeWarn();
     const o = { calibrated: s.calibrated, valid, level_mm: valid ? r2(this._mm()) : null };
-    if (s.calibrated) Object.assign(o, { entered_mm: r2(s.entered_mm), floor_off_mm: r2(s.floor_off_mm), warn: s.warn });
+    if (s.calibrated) Object.assign(o, { entered_mm: r2(s.entered_mm), floor_off_mm: r2(s.floor_off_mm), warn: s.warn, ...(this.install83 ? { finished: s.finished !== false, notes: this.installPlan.notes || 0, info: this.installPlan.info || 0 } : {}) });
     return o;
   }
   _tank() {
@@ -424,13 +438,16 @@ export class FakeSensor {
       uptime_s: this.uptimeS(), boots: s.boots, power_interruptions: s.powerInterruptions, changes: s.changes,
       site_id: s.site_id, site_lat: s.site_lat, site_lon: s.site_lon,
       tank: this._tank(), radar: { link: 'ok' },
-      fuel: { filled_l: r2(s.fuel.filled_l), drained_l: r2(s.fuel.drained_l), fills: s.fuel.fills, drains: s.fuel.drains, active: s.fuel.active, pending_l: r2(s.fuel.pending_l) },
+      fuel: { filled_l: r2(s.fuel.filled_l), drained_l: r2(s.fuel.drained_l), fills: s.fuel.fills, drains: s.fuel.drains, active: s.fuel.active, pending_l: r2(s.fuel.pending_l),
+        // fw 4.0.11 (below the measurable level): only when a test or the demo sets them, as older firmware sends none
+        ...(s.fuel.below_n !== undefined ? { below: !!s.fuel.below, below_n: s.fuel.below_n } : {}), ...(s.fuel.below_last ? { below_last: s.fuel.below_last } : {}) },
       health: { safe_mode: false, trial: this.clock.now() < s.trialUntil, reset_reason: 'poweron', coredump: !!s.coredump },
     };
     if (s.tilt) Object.assign(o, s.tilt);
     const none = this._noLevelWord();
     if (none) Object.assign(o, { level_mm: 0, litres: 0, fill_pct: 0, raw_adc: 0, source: 'none', status: none });     // no level: the numbers read 0 (PROTOCOL.md 2)
     if (this.levelcal) Object.assign(o, { calibrated: s.calibrated, warn: s.warn });
+    if (this.install83) Object.assign(o, { fill_now: !none && this._mm() <= 25, install: this.inst.running ? 'running' : s.calibrated && s.finished === false ? 'unfinished' : '' });
     if (this.variant === 'debug') Object.assign(o, { tracker: 'v6.11', calibration: '0x4242', state: 'confirmed', moving: this._statusWord() === 'moving' });
     return o;
   }
@@ -521,7 +538,7 @@ export class FakeSensor {
   cmd_hello() { return { proto: 1, fw: this.s.fw, variant: this.variant, chip: this.chip, mac: this.mac, caps: this._caps(), min_app: 1 }; }
   // firmware 4.0.7 and later answers fill_log without a login and says so in hello.caps (`fill_log_open`); older firmware keeps no_session
   _fillLogOpen() { const v = String(this.s.fw).split('.').map(Number); return v[0] > 4 || (v[0] === 4 && (v[1] > 0 || v[2] >= 7)); }
-  _caps() { return ['status', 'fill', 'maint', 'ota', 'link', 'regs', 'clock', 'capacity'].concat(this.chip === 'esp32c3' ? ['rescal', 'modbus', 'range'] : [], this.levelcal ? ['levelcal'] : [], ['tempcal'], this.variant === 'debug' ? ['logs', 'raw'] : [], this.flogOpt ? ['flog'] : [], this._fillLogOpen() ? ['fill_log_open'] : []); }
+  _caps() { return ['status', 'fill', 'maint', 'ota', 'link', 'regs', 'clock', 'capacity'].concat(this.chip === 'esp32c3' ? ['rescal', 'modbus', 'range'] : [], this.levelcal ? ['levelcal'] : [], this.install83 ? ['install83'] : [], ['tempcal'], this.variant === 'debug' ? ['logs', 'raw'] : [], this.flogOpt ? ['flog'] : [], this._fillLogOpen() ? ['fill_log_open'] : []); }
   cmd_ping() { return {}; }
 
   // ------------------------------------------------------------------ the field log (FIELDLOG.md 7; open, no login)
@@ -709,6 +726,7 @@ export class FakeSensor {
     if (!this.levelcal) throw new Err('unknown_cmd', 'unknown command');       // an older firmware has no such command
     this._need('calibration');
     if (req.mm === undefined) return { level: this._levelObj() };
+    if (this.install83) throw new Err('bad_input', 'This sensor needs the new installation. Reload this page.');
     if (typeof req.mm !== 'number' || !Number.isFinite(req.mm) || req.mm < LEVEL_CAL_MIN_MM || req.mm > LEVEL_CAL_MAX_MM) throw new Err('bad_input', 'The fuel level must be between 0 and 400 mm.');
     const mm = Math.round(req.mm * 100) / 100, s = this.s;
     let why = this.hooks.levelRefuse || null;
@@ -719,6 +737,40 @@ export class FakeSensor {
     s.floor_off_mm = this.hooks.floorOffMm === undefined ? 0.4 : this.hooks.floorOffMm;
     s.changes++;
     return { level: this._levelObj() };
+  }
+  // The installation with one can of fuel (PROTOCOL.md 4.2 `maint_install`): the state is open; `begin` needs the calibration approval; the rest needs the visit's number.
+  get inst() {
+    if (!this._inst) {
+      const s = this.s;
+      this._inst = new FakeInstall({ now: () => this.clock.now(), plan: this.installPlan, onMounted: () => { s.calibrated = false; },
+        onDone: (mm, finished) => { s.level_mm = mm; s.entered_mm = mm; s.floor_off_mm = null; s.calibrated = true; s.finished = finished; s.warn = 0; s.changes++; } });
+    }
+    return this._inst;
+  }
+  cmd_maint_install(req) {
+    if (!this.install83) throw new Err('unknown_cmd', 'unknown command');
+    const v = this.inst, t = this.s.tank;
+    if (req.op === 'begin') {
+      this._need('calibration');
+      if (!t.custom) throw new Err('bad_input', 'Type the inside size of the tank first.');
+      if (this.hooks.installRefuse) throw new Err(this.hooks.installRefuse, 'The radar does not measure. Wait a minute and try again.');
+      if (v.running && this.clock.now() - v.heard < 10000) throw new Err('busy', 'The sensor is busy. Try again.');      // (its phone silent for 10 s: a new one ends it)
+      const visit = v.begin(t.l_mm * t.w_mm / 1e6, t.h_mm);
+      return { visit, install: v.object(true) };
+    }
+    const mine = !!v.visit && req.visit === v.visit;
+    if (mine) v.contact();
+    if (req.op === undefined) return { install: v.object(mine) };
+    if (!mine) throw new Err('visit', 'Another phone runs the installation, or it is over.');
+    if (req.op === 'size') {
+      if (![req.l_mm, req.w_mm].every((x) => typeof x === 'number' && x >= 10 && x <= 10000)) throw new Err('bad_input', 'Each size must be between 10 and 10000 mm.');
+      if (v.running && v.step === 'area' && req.step === 'area') Object.assign(t, { l_mm: req.l_mm, w_mm: req.w_mm });
+    }
+    if (req.op === 'mm' && req.mm !== null && !(typeof req.mm === 'number' && req.mm >= 0 && req.mm <= 400)) throw new Err('bad_input', 'The fuel level must be between 0 and 400 mm.');
+    if (req.op === 'answer' && typeof req.yes !== 'boolean') throw new Err('bad_input', 'yes is true or false.');
+    const e = v.ask(req.op, req.step, req.op === 'mm' ? req.mm : req.yes);
+    if (e) throw new Err(e, { step: 'This step is over.', busy: 'The sensor is busy. Try again.', visit: 'Another phone runs the installation, or it is over.' }[e] || 'Check the value.');
+    return { install: v.object(true) };
   }
   cmd_maint_tank(req) {
     this._need('settings');
@@ -897,6 +949,13 @@ export class FakeSensor {
       this.online = true;
       s.boots++;
       s.bootMs = this.clock.now();
+      this._inst = null;                           // (an installation does not survive a restart; the firmware may be another one now)
+      if (version) {
+        const now83 = verParse(s.fw) >= INSTALL_FW;
+        if (now83 !== this.install83) s.calibrated = false;                     // the other method's calibration does not count
+        this.install83 = now83;
+        this.levelcal = this.levelcal || now83;
+      }
       this._logs = [];
       this._logSeq = 1;
       if (version) {
@@ -948,7 +1007,7 @@ export class FakeSensor {
     this._rawSeq = 0;
     this._rawTimer = this._timer('setInterval', () => this._rawFrame(), this.rawMs);
     return {
-      radar: { start_point: -8, num_points: RAW_POINTS, step_length: 1, hwaas: 183, sweeps_per_frame: 1, profile: 1, prf: 'PRF_19_5_MHz',
+      radar: { start_point: -8, num_points: this.install83 ? RAW_POINTS_83 : RAW_POINTS, step_length: 1, hwaas: 183, sweeps_per_frame: 1, profile: 1, prf: 'PRF_19_5_MHz',
         receiver_gain: 10, frame_rate_hz: 10, base_step_length_m: RAW_STEP_M },
       tick_hz: 1000,
     };
@@ -962,8 +1021,9 @@ export class FakeSensor {
     const seq = this._rawSeq++;
     const level = this.s.level_mm;
     const floor = 232.77 + 0.462 * level, surface = 232.77 - level;
-    const bytes = new Uint8Array(RAW_POINTS * 4), v = new DataView(bytes.buffer);
-    for (let i = 0; i < RAW_POINTS; i++) {
+    const pts = this.install83 ? RAW_POINTS_83 : RAW_POINTS;
+    const bytes = new Uint8Array(pts * 4), v = new DataView(bytes.buffer);
+    for (let i = 0; i < pts; i++) {
       const d = (-8 + i) * RAW_STEP_M * 1000;
       let a = d >= -12.5 ? 22000 * Math.exp(-(d + 12.5) / 12) : 22000 * Math.exp((d + 12.5) / 6);          // the chip's own leakage
       a += 5700 * Math.exp(-0.5 * ((d - floor) / 17) ** 2);                                          // the tank floor
@@ -1121,6 +1181,7 @@ export class FakeSensor {
   cmd_ota_begin(req) {
     this._need('firmware');
     if (this.ota || this.clock.now() < this.s.trialUntil) throw new Err('busy', 'an update is in progress or in its trial');
+    if (this.install83 && this.inst.running) throw new Err('busy', 'An installation is running.');
     if (this.s.link.mode === 'range') throw new Err('link_mode', 'switch the link to fast first');
     if (!isUint(req.size)) throw new Err('bad_input', 'size');
     if (req.size > this.slotBytes) throw new Err('big', 'larger than the update area');
@@ -1260,10 +1321,10 @@ export class FakeSensorTransport {
 // A sensor with demo timing. fast: everything about ten times quicker, for tests and impatient people.
 // rtc: the demo sensor has a clock chip that runs 23 s behind the phone (so the Sensor clock card has something to say); without it the
 // sensor does not know the time until a phone sets it.
-export function createDemo({ fast = false, mac = 'A1B2C3D4E5F6', clock, variant = 'production', rtc = false, phy } = {}) {
+export function createDemo({ fast = false, fw, mac = 'A1B2C3D4E5F6', clock, variant = 'production', rtc = false, phy } = {}) {
   const k = fast ? 10 : 1;
   const sensor = new FakeSensor({
-    clock, mac, variant, rtc, phy, rtcOffsetS: -23, level_mm: 123.45, burnLps: 0.02 * k, pourLps: 1.5 * k,
+    fw, clock, mac, variant, rtc, phy, rtcOffsetS: -23, level_mm: 123.45, burnLps: 0.02 * k, pourLps: 1.5 * k,
     settleMinS: fast ? 2 : 8, settleMaxS: fast ? 6 : 20, rebootMs: fast ? 1500 : 4000, trialMs: fast ? 1500 : 8000,
     linkSwitchMs: fast ? 300 : 1200, coredump: 1500, flog: true,
   });
