@@ -7,11 +7,13 @@ import { errText, fin, verParse } from './core.js';
 export const INSTALL_FW = verParse('5.0.1');
 export const POLL_MS = 1000;
 export const DIP_AGREE_MM = 2;                       // every dipstick value: two readings that agree this well; the mean is sent
+export const CAL83_FW = verParse('5.0.3');             // does not take over the calibration of 5.0.1 / 5.0.2 (nor they its own)
 export const MAX_AREA_M2 = 3, MAX_DEPTH_MM = 400;
 export const LATE_S = 175;                           // (the sensor allows almost 11 minutes for the can: remind after 8)
 
-// Two typed readings of the dipstick -> {ok, mm} or {ok: false, err: 'empty' | 'num' | 'range' | 'differ'}
-export function twoDips(a, b) {
+// Two typed readings of the dipstick -> {ok, mm, ask} or {ok: false, err: 'empty' | 'num' | 'range' | 'differ'}. ask: the value may have been typed
+// in cm (every value typed in cm is at most a tenth of the depth; depth not known: under 40 mm): ask once more, never refuse.
+export function twoDips(a, b, depth_mm) {
   const v = [];
   for (const s of [a, b]) {
     const x = String(s == null ? '' : s).trim().replace(',', '.');
@@ -21,7 +23,8 @@ export function twoDips(a, b) {
     v.push(parseFloat(x));
   }
   if (Math.abs(v[0] - v[1]) > DIP_AGREE_MM) return { ok: false, err: 'differ' };
-  return { ok: true, mm: Math.round((v[0] + v[1]) * 50) / 100 };
+  const mm = Math.round((v[0] + v[1]) * 50) / 100;
+  return { ok: true, mm, ask: depth_mm > 0 ? 10 * mm <= depth_mm : mm < 40 };
 }
 
 // Can this tank be installed at all? tank: the sensor's `tank` object. '' or 'size' (not typed yet) | 'large'
@@ -30,13 +33,15 @@ export function tankProblem(tank) {
   return tank.l_mm * tank.w_mm / 1e6 > MAX_AREA_M2 || tank.h_mm > MAX_DEPTH_MM ? 'large' : '';
 }
 
-// Before an upload: does this package take the sensor from a firmware without the installation to one with it ('to'), or back ('back')? Both ways the
+// Which calibration a firmware keeps: 0 below 5.0.1, 1 from 5.0.1, 2 from 5.0.3.
+const calGen = (v) => (v >= CAL83_FW ? 2 : v >= INSTALL_FW ? 1 : 0);
+
+// Before an upload: does this package take the sensor to a newer kind of calibration ('to'), or back to an older one ('back')? Both ways the
 // sensor is not calibrated afterwards: its output is open and the generator does not run until somebody has calibrated it on site.
 export function updateStopsGenerator(installed, target) {
   const a = verParse(installed), b = verParse(target);                 // (a < 0: not known: better one warning too many)
   if (b < 0) return '';
-  if (a < INSTALL_FW && b >= INSTALL_FW) return 'to';
-  return a >= INSTALL_FW && b < INSTALL_FW ? 'back' : '';
+  return calGen(b) > calGen(a) ? 'to' : calGen(b) < calGen(a) ? 'back' : '';
 }
 
 const KEY = 'visit83:';

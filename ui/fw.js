@@ -76,7 +76,7 @@ export function initFw(ctx) {
       const vars = { p: chipName(h.chipId), d: chipName(dev.chip), v: dev.fw };
       const vv = { p: h.variant, d: dev.variant };
       msg('fwErr', c.errs.map((e) => t('fw_e_' + e, vars)).join(' '), 'bad');
-      const stops = c.ok && h.ok ? updateStopsGenerator(dev.fw, h.version) : '';       // to or from the installation with a can (5.0.1): not calibrated afterwards
+      const stops = c.ok && h.ok ? updateStopsGenerator(dev.fw, h.version) : '';       // to or from the installation with a can (5.0.1, 5.0.3): not calibrated afterwards
       msg('fwWarn', c.warns.map((e) => t('fw_w_' + e, e === 'variant' ? vv : vars)).concat(stops ? [STR['fw_w_gen_' + stops]] : []).join(' '), 'warn');
       if (c.ok) {
         pkg = { file: f, h, old: dev.fw };

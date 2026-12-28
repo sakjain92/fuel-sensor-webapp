@@ -32,7 +32,7 @@ export const STRINGS = {
     // (source "none": the numbers read 0 and are never shown as a level)
     st_not_calibrated: 'Fuel level not calibrated',
     st_no_reading: 'No radar reading. No level is shown.',
-    stn_starting: 'Starting. The level appears in a few seconds.',
+    stn_starting: 'Starting. The level appears within 2 minutes. · शुरू हो रहा है। लेवल 2 मिनट के अंदर दिखेगा।',
     stn_no_radar: 'Radar not responding. No level is shown.',
     stn_safe_mode: 'Sensor fault. No level is shown.',
     noteNotCal: 'An installer with a calibration approval must do the fuel level calibration on the Maintenance page.',
@@ -620,11 +620,11 @@ export const STRINGS = {
     totFilling: 'Filling now: +{v} L so far',
     totDraining: 'Fuel going out now: {v} L so far',
     totSlow: 'Slow fuel use being counted (engine running, or a leak)',
-    // fw 4.0.11 (status.fuel.below / below_n / below_last): the fuel was below the measurable level; what moved there is not in the totals
-    totBelowN: 'Below the measurable level: {n} times{last}. What moved there is not in these totals.',
-    totBelow1: 'Below the measurable level: 1 time{last}. What moved there is not in these totals.',
+    // fw 4.0.11 (status.fuel.below / below_n / below_last): the fuel was below the measurable level; what moved there is not in the totals (fw 5.0.3: it is, less exactly)
+    totBelowN: 'Below the measurable level: {n} times{last}. What moved there may be missing from these totals.',
+    totBelow1: 'Below the measurable level: 1 time{last}. What moved there may be missing from these totals.',
     totBelowLast: ' (last {t})',
-    totBelowNow: 'The fuel is below the measurable level now: what moves there is not counted.',
+    totBelowNow: 'The fuel is below the measurable level now: what moves there may be missing from the totals.',
 
     rstTitle: 'Reset to defaults',
     rstText: 'For a new installation: sets the tank size and capacity, the sensor type, the RS-485 (Modbus) settings, the fuel totals, the remembered level and the site ID and location back to the start.',

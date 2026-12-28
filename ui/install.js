@@ -55,14 +55,38 @@ export function initInstall(ctx) {
   const errorText = (r) => (r.code === 'no_session' || r.code === 'grant' ? T('login') : INSTALL_TEXTS[lang]['x_' + r.code] || (r.code || r.bad ? r.text : T('x_link')));
   const errLine = () => { add('p', '', 'msg bad', 'inErr').hidden = true; };
 
+  const depth = () => { const tk = tankNow(); return tk && tk.custom ? tk.h_mm : 0; };     // 0: not known
+
+  // Under "Continue": a value that may have been typed in cm is asked back once, and sent when the operator says that it is right.
+  function askBack() {
+    let mm = null;
+    const q = add('p', '', 'msg warn', 'inAsk');
+    const yes = button('bInAskYes', '', () => inst.mm(mm));
+    const no = button('bInAskNo', T('cmNo'), async () => { show(false); made('inA').focus(); }, 'btn');
+    function show(on) { for (const el of [q, yes, no]) el.hidden = !on; made('bInNext').hidden = on; }
+    show(false);
+    for (const i of box().querySelectorAll('input')) i.addEventListener('input', () => show(false));
+    return (v) => {
+      mm = v;
+      q.textContent = T('cmQ', { mm: v, cm: Math.round(v * 10) / 100 });
+      yes.textContent = T('cmYes', { mm: v });
+      error('');
+      show(true);
+      return { ok: true };
+    };
+  }
+
   function dips(notMeasured) {                                         // two readings of the dipstick
     add('p', T('dipHint'), 'hint');
     const a = field('inA', T('dip1')), b = field('inB', T('dip2'));
     errLine();
+    let ask;
     button('bInNext', T('next'), async () => {
-      const r = twoDips(a.value, b.value);
-      return r.ok ? inst.mm(r.mm) : { ok: false, bad: true, text: T('e_' + r.err) };
+      const r = twoDips(a.value, b.value, depth());
+      if (!r.ok) return { ok: false, bad: true, text: T('e_' + r.err) };
+      return r.ask ? ask(r.mm) : inst.mm(r.mm);
     });
+    ask = askBack();
     if (notMeasured) button('bInSkip', notMeasured, () => inst.mm(null), 'btn');
   }
 
@@ -111,7 +135,13 @@ export function initInstall(ctx) {
       add('h2', T('water')); add('p', T('waterP'));
       const i = field('inA', T('waterMm'));
       errLine();
-      button('bInNext', T('next'), async () => { const r = twoDips(i.value, i.value); return r.ok ? inst.mm(r.mm) : { ok: false, bad: true, text: T(r.err === 'empty' ? 'e_num' : 'e_' + r.err) }; });
+      let ask;
+      button('bInNext', T('next'), async () => {
+        const r = twoDips(i.value, i.value, depth());
+        if (!r.ok) return { ok: false, bad: true, text: T(r.err === 'empty' ? 'e_num' : 'e_' + r.err) };
+        return r.ask && r.mm > 0 ? ask(r.mm) : inst.mm(r.mm);           // (0 = no water, as the text says: not asked back)
+      });
+      ask = askBack();
       button('bInSkip', T('waterNo'), () => inst.mm(null), 'btn');
     } else if (DIPS.includes(s.step)) {
       const k = s.step === 'own3' ? 'own2' : s.step;
