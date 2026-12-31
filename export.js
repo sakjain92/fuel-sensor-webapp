@@ -4,6 +4,7 @@ import { CONFIG } from './config.js';
 import { buildCsv } from './csv.js';
 import { encryptReport, parsePublicKeyB64, reportFileName, armor } from './reportfile.js';
 import { utf8 } from './util.js';
+import { writeZipBlob } from './zip.js';
 
 export const REPORT_MIME = 'text/csv';
 
@@ -67,14 +68,20 @@ export async function deliverFile(file, env = {}) {
 }
 
 // Recording files (plain text, text/plain: Chrome's share sheet takes no other kind of file). `files` = [{name, text}]. One tap shares
-// them all through the phone's share sheet when it can; else each is saved to the Downloads folder (a short pause between them, so the
-// browser does not take the later ones for spam). Resolves 'shared' | 'cancelled' | 'downloaded'.
+// them all through the phone's share sheet when it can; else they are saved to the Downloads folder: one file as it is, several as ONE
+// zip (Chrome holds back every download after the first until the person allows "multiple files", and the page is not told: parts went
+// missing). Resolves 'shared' | 'cancelled' | 'downloaded'.
 export const REC_MIME = 'text/plain';
+// MRM-REC-<MAC>-<date>-<time>-p01of06.txt ... -> MRM-REC-<MAC>-<date>-<time>.zip; files of several recordings -> MRM-REC-ALL-<n>-files.zip
+export function recZipName(files) {
+  const base = new Set(files.map((f) => f.name.replace(/(-p\d+of\d+)?\.txt$/, '')));
+  return (base.size === 1 ? [...base][0] : 'MRM-REC-ALL-' + files.length + '-files') + '.zip';
+}
 export async function deliverTextFiles(files, env = {}) {
   const nav = env.navigator === undefined ? globalThis.navigator : env.navigator;
-  const wait = env.wait || ((ms) => new Promise((r) => setTimeout(r, ms)));
-  const made = files.map((f) => (typeof File === 'function' ? new File([f.text], f.name, { type: REC_MIME }) : new Blob([f.text], { type: REC_MIME })));
+  const make = (f) => (typeof File === 'function' ? new File([f.text], f.name, { type: REC_MIME }) : new Blob([f.text], { type: REC_MIME }));
   if (!env.downloadOnly && nav && typeof nav.canShare === 'function' && typeof nav.share === 'function' && typeof File === 'function') {     // (downloadOnly: the Download button never opens the share sheet)
+    const made = files.map(make);
     let can = false;
     try { can = !!nav.canShare({ files: made }); } catch (e) { can = false; }
     if (can) {
@@ -84,9 +91,7 @@ export async function deliverTextFiles(files, env = {}) {
       }
     }
   }
-  for (let i = 0; i < files.length; i++) {
-    (env.download || downloadBlob)(made[i], files[i].name);
-    if (i < files.length - 1) await wait(600);
-  }
+  if (files.length === 1) (env.download || downloadBlob)(make(files[0]), files[0].name);
+  else (env.download || downloadBlob)(await writeZipBlob(files.map((f) => ({ name: f.name, data: f.text }))), recZipName(files));
   return 'downloaded';
 }

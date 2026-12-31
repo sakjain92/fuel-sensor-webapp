@@ -2,6 +2,7 @@
 // phone writes the zip, the decoder page reads it.
 //
 //   writeZip(entries, {deflate, time})  entries = [{name, data: Uint8Array | string (UTF-8)}] -> Promise<Uint8Array>
+//   writeZipBlob(entries, {deflate, time}) the same zip as a Blob, one entry in memory at a time (recordings: up to 400 MB)
 //   readZip(bytes, {maxBytes})          -> Promise<[{name, data: Uint8Array}]>
 //
 // Written: UTF-8 names with the language flag (general purpose bit 11), method 8 (deflate, through CompressionStream('deflate-raw'))
@@ -66,7 +67,11 @@ function dosStamp(ms) {
 }
 
 // entries -> the bytes of a zip. deflate: false stores everything. time: the time stamp of the entries (ms, default now).
-export async function writeZip(entries, { deflate = true, time = Date.now() } = {}) {
+export async function writeZip(entries, opts = {}) { return concatBytes(...(await zipPieces(entries, opts))); }
+export async function writeZipBlob(entries, opts = {}) { return new Blob(await zipPieces(entries, opts, (b) => new Blob([b])), { type: 'application/zip' }); }
+
+// The pieces of the zip in order: header and body of each entry, then the directory. keep: what is kept of a finished body.
+async function zipPieces(entries, { deflate = true, time = Date.now() } = {}, keep = (b) => b) {
   if (entries.length >= MAX16) throw new ZipError('too_big', 'more than 65534 entries');   // (65535 is the zip64 marker the reader refuses)
   const stamp = dosStamp(time), useDeflate = deflate && haveStreams(), seen = new Set(), files = [];
   let size = END_LEN;
@@ -84,30 +89,32 @@ export async function writeZip(entries, { deflate = true, time = Date.now() } = 
       if (z.length < data.length) { method = 8; body = z; }
     }
     if (body.length > MAX32 || data.length > MAX32) throw new ZipError('too_big', name + ' is larger than 4 GB');
-    files.push({ nameBytes, method, body, crc: crc32(data), usize: data.length, offset: 0 });
+    files.push({ nameBytes, method, body: keep(body), csize: body.length, crc: crc32(data), usize: data.length, offset: 0 });
     size += LOCAL_LEN + CENTRAL_LEN + 2 * nameBytes.length + body.length;
   }
   if (size > MAX32) throw new ZipError('too_big', 'the zip would be larger than 4 GB');
-  const out = new Uint8Array(size), v = new DataView(out.buffer);
-  let p = 0;
+  const pieces = [];
+  let cdStart = 0;                                               // (where the next entry begins; after the loop: the directory)
   for (const f of files) {
-    f.offset = p;
-    v.setUint32(p, SIG_LOCAL, true);
-    v.setUint16(p + 4, f.method === 8 ? 20 : 10, true);          // version needed to extract
-    v.setUint16(p + 6, FLAG_UTF8, true);
-    v.setUint16(p + 8, f.method, true);
-    v.setUint16(p + 10, stamp.time, true);
-    v.setUint16(p + 12, stamp.date, true);
-    v.setUint32(p + 14, f.crc, true);
-    v.setUint32(p + 18, f.body.length, true);
-    v.setUint32(p + 22, f.usize, true);
-    v.setUint16(p + 26, f.nameBytes.length, true);
-    v.setUint16(p + 28, 0, true);                                // no extra field
-    out.set(f.nameBytes, p + LOCAL_LEN);
-    out.set(f.body, p + LOCAL_LEN + f.nameBytes.length);
-    p += LOCAL_LEN + f.nameBytes.length + f.body.length;
+    f.offset = cdStart;
+    const head = new Uint8Array(LOCAL_LEN + f.nameBytes.length), h = new DataView(head.buffer);
+    h.setUint32(0, SIG_LOCAL, true);
+    h.setUint16(4, f.method === 8 ? 20 : 10, true);              // version needed to extract
+    h.setUint16(6, FLAG_UTF8, true);
+    h.setUint16(8, f.method, true);
+    h.setUint16(10, stamp.time, true);
+    h.setUint16(12, stamp.date, true);
+    h.setUint32(14, f.crc, true);
+    h.setUint32(18, f.csize, true);
+    h.setUint32(22, f.usize, true);
+    h.setUint16(26, f.nameBytes.length, true);
+    h.setUint16(28, 0, true);                                    // no extra field
+    head.set(f.nameBytes, LOCAL_LEN);
+    pieces.push(head, f.body);
+    cdStart += head.length + f.csize;
   }
-  const cdStart = p;
+  const out = new Uint8Array(size - cdStart), v = new DataView(out.buffer);
+  let p = 0;
   for (const f of files) {
     v.setUint32(p, SIG_CENTRAL, true);
     v.setUint16(p + 4, 20, true);                                // version made by: 2.0, MS-DOS attributes
@@ -117,7 +124,7 @@ export async function writeZip(entries, { deflate = true, time = Date.now() } = 
     v.setUint16(p + 12, stamp.time, true);
     v.setUint16(p + 14, stamp.date, true);
     v.setUint32(p + 16, f.crc, true);
-    v.setUint32(p + 20, f.body.length, true);
+    v.setUint32(p + 20, f.csize, true);
     v.setUint32(p + 24, f.usize, true);
     v.setUint16(p + 28, f.nameBytes.length, true);
     // extra field, comment, disk number, internal and external attributes: all 0 (the buffer starts zeroed)
@@ -128,9 +135,10 @@ export async function writeZip(entries, { deflate = true, time = Date.now() } = 
   v.setUint32(p, SIG_END, true);
   v.setUint16(p + 8, files.length, true);
   v.setUint16(p + 10, files.length, true);
-  v.setUint32(p + 12, p - cdStart, true);
+  v.setUint32(p + 12, p, true);
   v.setUint32(p + 16, cdStart, true);
-  return out;
+  pieces.push(out);
+  return pieces;
 }
 
 // ---------------------------------------------------------------- the reader

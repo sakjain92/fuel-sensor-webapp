@@ -53,7 +53,7 @@ export function logView(e) {
 
 export function initRecord(ctx) {
   const { recorder: rec } = ctx;
-  let shown = false, stopArmed = null, startArmed = null, listBusy = false, listAgain = false, lastList = 0;
+  let shown = false, stopArmed = null, startArmed = null, watching = false, listBusy = false, listAgain = false, lastList = 0;
   const armed = new Map();                                 // delete buttons waiting for their second tap
 
   // ---- selects
@@ -260,11 +260,18 @@ export function initRecord(ctx) {
   });
 
   // ---- the saved recordings
-  async function deliver(files, env = {}) {
+  let delivering = '';                                       // 'share' | 'save': one at a time, a long recording takes a few seconds to pack
+  async function deliver(getFiles, env = {}) {
+    if (delivering && !(delivering === 'share' && env.downloadOnly)) return;      // (Download still works when the phone's share sheet never answers)
+    delivering = env.downloadOnly ? 'save' : 'share';
+    msg('recListMsg', STR.recPreparing, '');
     try {
+      const files = await getFiles();
+      if (!files.length) { msg('recListMsg', STR.recNotHere, 'bad'); refreshList(); return; }      // (another tab went on with it, or deleted it, since the list was drawn)
       const how = await deliverTextFiles(files, env);
-      msg('recListMsg', how === 'shared' ? STR.recShared : how === 'downloaded' ? STR.recDownloaded : '', 'ok');
-    } catch (e) { msg('recListMsg', t('recShareFail', { e: (e && e.message) || 'error' }), 'bad'); }
+      const done = how === 'shared' ? STR.recShared : how === 'downloaded' ? (files.length > 1 ? t('recDownloadedZip', { n: files.length }) : STR.recDownloaded) : '';
+      msg('recListMsg', done && files.leftOut ? done + ' ' + STR.recLeftOut : done, 'ok');
+    } catch (e) { msg('recListMsg', t('recShareFail', { e: (e && e.message) || 'error' }), 'bad'); } finally { delivering = ''; }
   }
   const button = (label, onClick, cls = '') => { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn ' + cls; b.textContent = label; b.addEventListener('click', () => onClick(b)); return b; };
   function partsList(r) {
@@ -285,7 +292,8 @@ export function initRecord(ctx) {
         nm.textContent = t('recPartRow', { name: f.name, mb: fmtMb(f.bytes) });
         const row = document.createElement('div');
         row.className = 'row2';
-        row.append(button(STR.recShare, async () => deliver([(await rec.files(r.id))[i]])), button(STR.recDownload, async () => deliver([(await rec.files(r.id))[i]], { downloadOnly: true })));
+        const one = async () => (await rec.files(r.id)).slice(i, i + 1);
+        row.append(button(STR.recShare, () => deliver(one)), button(STR.recDownload, () => deliver(one, { downloadOnly: true })));
         li.append(nm, row);
         ul.appendChild(li);
       });
@@ -298,6 +306,7 @@ export function initRecord(ctx) {
     lastList = Date.now();
     try {
       const recs = await rec.recordings();
+      watching = recs.some((r) => r.elsewhere);
       const ul = $('recList');
       ul.textContent = '';
       $('bRecShareAll').hidden = recs.length < 2;
@@ -309,18 +318,21 @@ export function initRecord(ctx) {
         const parts = Math.max(1, Math.ceil((r.bytes || 0) / PART_BYTES));
         const dur = Math.max(0, Math.round(((r.endedPt || Date.now()) - r.startedPt) / 1000));
         const head = document.createElement('div');
-        head.textContent = t('recRow', { date: fmtDate(r.startedPt), dur: fmtDur(dur), mb: fmtMb(r.bytes || 0), files: parts > 1 ? t('recFilesN', { n: parts }) : STR.recFiles1 });
+        head.textContent = t('recRow', { mac: r.mac || '?', date: fmtDate(r.startedPt), dur: fmtDur(dur), mb: fmtMb(r.bytes || 0), files: parts > 1 ? t('recFilesN', { n: parts }) : STR.recFiles1 });
         const sub = document.createElement('small');
-        sub.textContent = (STR['recState_' + (active ? 'recording' : r.state)] || r.state) + (r.notes ? ' · ' + r.notes.slice(0, 80) : '');
+        sub.textContent = (STR['recState_' + (active ? 'recording' : r.elsewhere ? 'elsewhere' : r.state)] || r.state) + (r.notes ? ' · ' + r.notes.slice(0, 80) : '');
         li.append(head, sub);
+        ul.appendChild(li);
+        if (r.elsewhere) continue;                               // (no buttons: the tab that records it has them)
         const row = document.createElement('div');
         row.className = 'row3';
-        row.append(button(STR.recShare, async () => deliver(await rec.files(r.id))), button(STR.recDownload, async () => deliver(await rec.files(r.id), { downloadOnly: true })));
+        const all = () => rec.files(r.id);
+        row.append(button(STR.recShare, () => deliver(all)), button(STR.recDownload, () => deliver(all, { downloadOnly: true })));
         if (!active) {
           const del = button(STR.recDelete, async (b) => {
             if (!armed.has(r.id)) { b.textContent = STR.recDeleteAgain; armed.set(r.id, setTimeout(() => { armed.delete(r.id); b.textContent = STR.recDelete; }, 4000)); return; }
             clearTimeout(armed.get(r.id)); armed.delete(r.id);
-            await rec.remove(r.id);
+            if (!(await rec.remove(r.id))) msg('recListMsg', STR.recInOtherTab, 'bad');
             refreshList();
           });
           row.append(del);
@@ -330,7 +342,6 @@ export function initRecord(ctx) {
           li.appendChild(button(STR.recContinue, async () => { if (await rec.continueRec(r.id)) wake(true); render(); }, 'pri'));
         }
         if (parts > 1) li.appendChild(partsList(r));
-        ul.appendChild(li);
       }
       try {
         const est = navigator.storage && navigator.storage.estimate ? await navigator.storage.estimate() : null;
@@ -338,16 +349,19 @@ export function initRecord(ctx) {
       } catch (e) { $('recStorage').textContent = ''; }
     } finally { listBusy = false; if (listAgain) { listAgain = false; refreshList(); } }
   }
-  $('bRecShareAll').addEventListener('click', async () => {
+  $('bRecShareAll').addEventListener('click', () => deliver(async () => {
     const all = [];
-    for (const r of await rec.recordings()) all.push(...(await rec.files(r.id)));
-    deliver(all);
-  });
+    for (const r of await rec.recordings()) { if (r.elsewhere) all.leftOut = true; else all.push(...(await rec.files(r.id))); }
+    return all;
+  }));
+  // Another tab records: look again every 15 s, so the list shows when it has stopped, or was closed in the middle.
+  // Not while the person has a list of files open or is about to delete: drawing the list again would close it under their hand.
+  async function lookAgain() { lastList = Date.now(); if (armed.size || $('recList').querySelector('details[open]')) return; if (watching) await rec.recoverInterrupted().catch(() => {}); refreshList(); }
 
   return {
     async enter() { shown = true; render(); await rec.recoverInterrupted().catch(() => {}); refreshList(); },
     leave() { shown = false; renderBar(); },
-    tick() { if (rec.active) { $('recInfo').textContent = info(); renderRemind(); if (Date.now() - lastList > 15000) refreshList(); } if (cap && cap.watching) renderCap(); },
+    tick() { if (rec.active) { $('recInfo').textContent = info(); renderRemind(); } if ((rec.active || watching) && Date.now() - lastList > 15000) lookAgain(); if (cap && cap.watching) renderCap(); },
     barTick() { if (rec.active) renderBar(); },
   };
 }

@@ -107,10 +107,27 @@ export function buildParts(rec, chunks, { maxBytes = PART_BYTES } = {}) {
   });
 }
 
+// One browser lock per running recording. All tabs of the app share one store: the lock tells the other tabs (another sensor) that this
+// recording is being written, so they do not mark it interrupted, delete, save or continue it. The browser frees it when the tab closes
+// or crashes. A browser without locks: as before 2.4.2.
+export const LOCK_PREFIX = 'mrm-rec-';
+export const OLD_QUIET_MS = 30000;      // a tab that still runs app 2.4.1 or older has no lock: its recording counts as running until it has not grown for this long (it is written every 10 s)
+// Resolves with the function that frees the lock (it resolves when the browser has let go of it), or null when another tab holds it.
+function holdLock(locks, id) {
+  if (!locks) return Promise.resolve(() => {});
+  return new Promise((ok) => {
+    const done = locks.request(LOCK_PREFIX + id, { ifAvailable: true }, (l) => (l ? new Promise((free) => ok(() => { free(); return done; })) : ok(null))).catch(() => ok(() => {}));
+  });
+}
+
 export class Recorder extends Emitter {
-  constructor({ client, feed, store, clock = realClock, app = {} }) {
+  constructor({ client, feed, store, clock = realClock, app = {}, locks = (globalThis.navigator && globalThis.navigator.locks) || null }) {
     super();
-    Object.assign(this, { client, feed, store, clock, app });
+    Object.assign(this, { client, feed, store, clock, app, locks });
+    this._free = null;             // frees the lock of the running recording,
+    this._lockId = '';             // and which recording that is
+    this._old = new Map();         // recordings of an older app that may still run in another tab: id -> {bytes, at (when that size was first seen)}
+    this._ending = null;           // the stop() that is still finishing (its last lines, the lock, the radar stream): a new start waits for it
     this.state = 'idle';           // idle | starting | recording | waiting (the link is lost; it resumes by itself)
     this.error = null;             // {code, text} after a failed start or an early end
     this.rec = null;
@@ -161,6 +178,25 @@ export class Recorder extends Emitter {
   // The level has moved and nobody has entered a reading since: the page asks for one (never blocks).
   get wantsRef() { return this.state === 'recording' && this._farSince !== null && this.clock.now() - this._farSince >= REMIND_HOLD_MS; }
 
+  async _unlock() { const free = this._free; if (!free) return; this._free = null; await free(); this._lockId = ''; }
+  // The ids of the recordings that another tab is writing now.
+  async _elsewhere() {
+    if (!this.locks) return new Set();
+    const mine = this._lockId;                         // (a stop can finish while the browser answers)
+    try {
+      const held = (await this.locks.query()).held.map((l) => l.name).filter((n) => n.startsWith(LOCK_PREFIX)).map((n) => n.slice(LOCK_PREFIX.length));
+      return new Set(held.filter((id) => id !== mine && id !== this._lockId));
+    } catch (e) { return new Set(); }
+  }
+
+  // A recording made by app 2.4.1 or older (its id has no sensor in it) that is still growing: a tab that was not reloaded after the update.
+  _oldRuns(r) {
+    if (!this.locks || r.state !== 'recording' || r.id.includes('-') || r.id === this._lockId) return false;
+    const was = this._old.get(r.id), now = this.clock.now();
+    if (!was || was.bytes !== r.bytes) { this._old.set(r.id, { bytes: r.bytes, at: now }); return true; }
+    return now - was.at < OLD_QUIET_MS;
+  }
+
   _note(kind, extra = {}) {
     this.log.push({ ...extra, pt: this.clock.now(), kind });                       // (the entry's own keys win over `extra`)
     if (this.log.length > LOG_LIMIT) this.log.splice(0, this.log.length - LOG_LIMIT);
@@ -170,7 +206,9 @@ export class Recorder extends Emitter {
   // ---------------------------------------------------------------- start / stop
   async start({ notes = '', rawMode = 'adaptive' } = {}) {
     if (this.state !== 'idle') return false;
+    await this._ending;
     await this._io;
+    if (this.state !== 'idle') return false;             // (a second tap got here first)
     this.error = null;
     if (!this.client.connected) { this.error = { code: 'not_connected', text: '' }; this.emit('change'); return false; }
     this.state = 'starting';
@@ -192,8 +230,11 @@ export class Recorder extends Emitter {
         radar: this.feed.radar || null, status0: status0 ? asStatus(status0) : null, raw_mode: this.rawMode, slow_every: SLOW_EVERY, notes: String(notes || '').slice(0, 1000), pt: t0,
       };
       this._status = status0;
+      const id = t0 + '-' + (hello.mac || '');           // (with the sensor: two tabs can start in the same millisecond)
+      this._lockId = id;
+      this._free = await holdLock(this.locks, id);       // (before the record exists: another tab never sees it without its lock)
       this.rec = await this.store.create({
-        id: String(t0), mac: hello.mac || '', fw: hello.fw || '', startedPt: t0, endedPt: null, state: 'recording', tzOffsetMin: header.tz_offset_min,
+        id, mac: hello.mac || '', fw: hello.fw || '', startedPt: t0, endedPt: null, state: 'recording', tzOffsetMin: header.tz_offset_min,
         frames: 0, lines: 0, bytes: 0, chunks: 0, header, notes: header.notes, rawMode: this.rawMode,
       });                                                // (the header line is added at the top of every file by buildParts)
       this._hook();
@@ -209,6 +250,7 @@ export class Recorder extends Emitter {
       await this._pollLogs(true).catch(() => {});
       return true;
     } catch (e) {
+      await this._unlock();
       this._unhook();
       this._clearTimer();
       if (this._held) { this._held = false; await this.feed.release(); }
@@ -221,6 +263,11 @@ export class Recorder extends Emitter {
 
   async stop(reason = 'user') {
     if (this.state === 'idle' || this.state === 'starting') return;
+    const end = this._stop(reason);
+    this._ending = end.catch(() => {});
+    await end;
+  }
+  async _stop(reason) {
     this._clearTimer();
     if (this._retry !== null) { this.clock.clearTimeout(this._retry); this._retry = null; }
     this._unhook();
@@ -231,6 +278,7 @@ export class Recorder extends Emitter {
     await this._flush();
     const rec = this.rec;
     await this._queue(() => this.store.update(rec.id, { state: 'done', endedPt: this.clock.now(), frames: this.frames, lines: this.lines, bytes: this.bytes, chunks: this._chunk.n, stopReason: reason })).catch(() => {});
+    await this._unlock();
     if (this._held) { this._held = false; await this.feed.release(); }
     this.emit('change');
     this.emit('stopped', rec);
@@ -292,13 +340,20 @@ export class Recorder extends Emitter {
   // writing into the same file. The sensor must be the same one. The gap is the time between the last stored line and now.
   async continueRec(id) {
     if (this.state !== 'idle') return false;
+    await this._ending;
     await this._io;
+    if (this.state !== 'idle') return false;             // (a second tap got here first)
     this.error = null;
     const rec = (await this.store.list()).find((r) => r.id === id);
     const hello = this.client.hello || {};
     if (!rec) { this.error = { code: 'no_recording', text: '' }; this.emit('change'); return false; }
     if (!this.client.connected) { this.error = { code: 'not_connected', text: '' }; this.emit('change'); return false; }
     if ((hello.mac || '') !== (rec.mac || '')) { this.error = { code: 'other_sensor', text: '' }; this.emit('change'); return false; }
+    const free = this._oldRuns(rec) ? null : await holdLock(this.locks, id);
+    if (!free) { if (this.state === 'idle') { this.error = { code: 'other_tab', text: '' }; this.emit('change'); } return false; }   // (not idle: a double tap, the first one has the lock)
+    if (this.state !== 'idle') { free(); return false; }          // (Start was tapped meanwhile)
+    this._free = free;
+    this._lockId = id;
     this.state = 'starting';
     this.emit('change');
     this._reset();
@@ -334,6 +389,7 @@ export class Recorder extends Emitter {
       await this._pollLogs(true).catch(() => {});
       return true;
     } catch (e) {
+      await this._unlock();
       this._unhook();
       this._clearTimer();
       if (this._held) { this._held = false; await this.feed.release(); }
@@ -551,18 +607,22 @@ export class Recorder extends Emitter {
   }
 
   // ---------------------------------------------------------------- what is stored
-  async recordings() { return this.store.list(); }
+  // `elsewhere`: another tab is writing it now (it cannot be saved, deleted or continued here).
+  async recordings() {
+    const other = await this._elsewhere();
+    return (await this.store.list()).map((r) => (other.has(r.id) || this._oldRuns(r) ? { ...r, elsewhere: true } : r));
+  }
   async files(id) {
-    if (this.rec && this.rec.id === id && this.active) await this._flush();
-    const rec = (await this.store.list()).find((r) => r.id === id);
-    if (!rec) return [];
+    if (this.rec && this.rec.id === id && this.active) await this._flush(); else await this._io;      // (just stopped: its last lines are on their way to the store)
+    const rec = (await this.recordings()).find((r) => r.id === id);
+    if (!rec || rec.elsewhere) return [];
     return buildParts(rec, await this.store.chunks(id));
   }
-  async remove(id) { if (this.rec && this.rec.id === id && this.active) return false; await this.store.remove(id); this.emit('change'); return true; }
+  async remove(id) { if ((this.rec && this.rec.id === id && this.active) || (await this.recordings()).some((r) => r.id === id && r.elsewhere)) return false; await this.store.remove(id); this.emit('change'); return true; }
   // A recording left 'recording' by a page that was closed or crashed: mark it so the list tells the truth.
   async recoverInterrupted() {
-    for (const r of await this.store.list()) {
-      if (r.state === 'recording' && !(this.rec && this.rec.id === r.id && this.active)) await this.store.update(r.id, { state: 'interrupted' });
+    for (const r of await this.recordings()) {
+      if (r.state === 'recording' && !r.elsewhere && !(this.rec && this.rec.id === r.id && this.active)) await this.store.update(r.id, { state: 'interrupted' });
     }
   }
 }
